@@ -59,7 +59,7 @@ export const presentation: ScenarioPresentation = {
         "path": "lib/presentation.ts"
       }
     ],
-    "createCommand": "cd agora-financial-verification-demo",
+    "createCommand": "npx agora-financial-verification-demo@latest my-app\ncd my-app",
     "testRequest": "I would like to practice reporting an unfamiliar card charge."
   }
 };
