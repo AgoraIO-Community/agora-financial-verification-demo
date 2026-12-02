@@ -1,6 +1,6 @@
 {
   "name": "agora-financial-verification-demo",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Use public practice phrases to rehearse a card services conversation.",
   "private": true,
   "engines": {
