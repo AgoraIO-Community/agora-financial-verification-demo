@@ -24,6 +24,7 @@ Use public practice phrases to rehearse a card services conversation. This brows
 - Rehearse successful or unsuccessful verification using a public practice phrase.
 - Discuss a fictional card charge or rehearse requesting a lock for a lost card.
 - Switch between the supported requests and hear a spoken recap.
+- **Feedback:** after a call, tell us how it went and what you want to build. If the demo is not your use case, choose **Don't see your use case?** under the start button. For a self-hosted demo, configure delivery in `lib/submit-feedback.ts` to collect responses.
 
 ## Tech Stack
 
