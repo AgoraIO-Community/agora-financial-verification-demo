@@ -6,11 +6,11 @@
 
 用公开演练口令模拟核验，再练习报告陌生交易或请求锁定样例卡。请勿输入真实卡号、密码或验证码。本演示使用虚构资料，对话结果以口头草稿为准。
 
-**[在线试用 →](https://agora-financial-verification-demo.vercel.app/)**
+**[在线试用 →](https://agora-financial-verification-demo.vercel.app/?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_live_demo_v1)**
 
 ![Financial Verification Assistant recipe cover](docs/recipe-cover.webp)
 
-**[Explore more voice AI demos on Agora Recipes →](https://recipes.agora.io/)**
+**[Explore more voice AI demos on Agora Recipes →](https://recipes.agora.io/topics/popular-use-cases?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_topics_v1#recipes)**
 
 [![Agora](https://img.shields.io/badge/Voice_AI-Agora-099DFD)](https://www.agora.io/en/products/conversational-ai-engine/)
 [![Next.js](https://img.shields.io/badge/Next.js-black?logo=nextdotjs&logoColor=white)](https://nextjs.org/docs)
