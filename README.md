@@ -173,3 +173,7 @@ This scenario draws on the [LiveKit homepage examples](https://github.com/liveki
 - **[Recipes](https://recipes.agora.io/):** Explore more Agora demos and integrations.
 - **[Docs](https://docs.agora.io/en/ai):** Learn how to build and extend voice agents.
 - **[Console](https://console.agora.io/):** Create projects and manage credentials and usage.
+
+## Proposed next-version build options
+
+See [Financial build options](docs/FINANCIAL-BUILD-OPTIONS.md) for Plaid sandbox onboarding, optional Plaid identity verification/KYC, and QuickBooks sandbox invoicing. These are proposals for review; the current application has not implemented them.
