@@ -8,7 +8,9 @@ The existing Agora RTC media and RTM transcript lifecycle remain in place. Next.
 
 `POST /api/bank/session` starts a demo session. `DELETE /api/bank/session` resets it. `GET /api/bank/state` supports initial/reconnect recovery. `POST /api/bank/actions` handles browser actions with `x-demo-session`; `POST /api/bank/tools` handles agent tools with a separate bearer capability. Read the handlers for exact validation and lifecycle behavior.
 
-Preparing a card action creates a review tied to its arguments, state revision and expiration. Confirmation executes that review; repeated requests return the existing result instead of duplicating a case. A recognized-purchase answer never silently reverses an existing freeze or deletes a case. Card verification itself never performs a mutation.
+The voice agent calls `record_transaction_response` once with the retrieved purchase ID, the caller’s answer and `requestedAction`. A denial alone uses `record_only`, the default for existing clients. A caller can also request `lock_card` or `lock_and_open_case` for a denied purchase. The server records the answer and prepares the requested review in one transaction. The browser can still record the answer and request a combined review in separate steps.
+
+Each review is tied to its arguments, state revision and expiration. A combined review can replace a standalone lock. A late standalone lock or handoff preserves the combined review. The caller must decline it before switching to a narrower action. Confirmation executes only the current review and duplicate confirmations return the existing result. Recognizing a purchase later never reverses an existing freeze or deletes a case.
 
 ## Agent and UI agreement
 
