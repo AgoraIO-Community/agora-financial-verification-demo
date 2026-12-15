@@ -2,6 +2,7 @@ import { SCENARIO_KNOWLEDGE, BANK_FIXTURES, fixtureTransactions, type BankFixtur
 import { randomBytes, randomUUID, createHash, randomInt } from 'node:crypto';
 import { type BankActionKind, type BankResult, type BankScenario, type BankSnapshot } from './bank-types';
 import { BankError, insertSession, loadSession, nextFixture, replaceSession } from './bank-storage';
+import { updateAgentVerification } from './agora';
 export { BankError } from './bank-storage';
 
 type Entry = {
@@ -99,6 +100,7 @@ export function setBankAgent(token: string, agentId: string) {
     return transact(token, entry => {
         entry.agentId = agentId;
         entry.starting = false;
+        return entry.snapshot;
     });
 }
 
@@ -130,8 +132,16 @@ function str(args: Record<string, unknown>, key: string, max = 240) {
         throw new BankError(400, 'invalid_input', `Provide a valid ${key}.`);
     return v.trim();
 }
-export function executeBankTool(token: string, tool: string, args: Record<string, unknown>, voice = false) {
-    return transact(token, entry => execute(entry, tool, args), voice);
+export async function executeBankTool(token: string, tool: string, args: Record<string, unknown>, voice = false) {
+    const { result, agentId } = await transact(token, entry => {
+        const before = entry.snapshot.verification.status;
+        const result = execute(entry, tool, args);
+        const changed = result.verificationStatus !== before;
+        return { result, agentId: changed && entry.toolDigest ? entry.agentId : undefined };
+    }, voice);
+    // Both input paths commit the same one-way transition. Notify only after a successful write.
+    if (agentId) await updateAgentVerification(agentId, result.snapshot);
+    return result;
 }
 
 export function bankChannel(token: string, voice: boolean) {
@@ -158,12 +168,22 @@ function describeReview({ snapshot, lastDecision }: Entry): {
         }
         return { status: 'completed', kind, message: completedActions[kind] + ' The customer has already confirmed.' };
     }
-    return { status: 'none', message: 'Current server-confirmed demo state.' };
+    return { status: 'none', message: verificationMessage(snapshot) };
+}
+
+function verificationMessage(snapshot: BankSnapshot) {
+    if (snapshot.verification.status === 'locked-out') return 'Three checks failed. Start a new demo session.';
+    if (snapshot.verification.status === 'unverified') return 'The sample profile still requires verification.';
+    if (snapshot.scenario === 'fraud-alert' && !snapshot.transactions.length)
+        return 'Identity verified for this entire session. Call get_flagged_transaction now and ask about that purchase.';
+    return 'Identity verified for this entire session. Skip identity questions and proceed with the requested service.';
 }
 
 function execute(entry: Entry, tool: string, args: Record<string, unknown>): BankResult {
     const s = entry.snapshot;
-    const result = (code: string, message: string, ok = true): BankResult => ({ ok, code, message, snapshot: structuredClone(s) });
+    const result = (code: string, message: string, ok = true): BankResult => ({
+        ok, code, verificationStatus: s.verification.status, message, snapshot: structuredClone(s),
+    });
     const changed = () => {
         s.pendingReview = null;
         s.revision++;
@@ -174,7 +194,7 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
     }
     if (tool === 'verify_demo_customer') {
         if (s.verification.status === 'locked-out')
-            return result('locked_out', 'Three checks failed. Start a new demo session.', false);
+            return result('locked_out', verificationMessage(s), false);
         if (s.verification.status === 'verified')
             return result('verified', 'The fictional profile is already verified.');
         const name = str(args, 'name', 80);
@@ -193,7 +213,10 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
                 s.verification.status = 'locked-out';
         }
         changed();
-        return result(matches ? 'verified' : s.verification.status === 'locked-out' ? 'locked_out' : 'verification_failed', matches ? 'Fictional profile verified.' : 'The demo profile did not match. Use the sample details shown on screen.', matches);
+        if (s.verification.status === 'locked-out')
+            return result('locked_out', verificationMessage(s), false);
+        return matches ? result('verified', verificationMessage(s))
+            : result('verification_failed', 'The demo profile did not match. Use the sample details shown on screen.', false);
     }
     if (s.verification.status !== 'verified')
         throw new BankError(403, 'verification_required', 'Verify the fictional customer first.');

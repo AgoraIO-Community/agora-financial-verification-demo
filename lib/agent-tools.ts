@@ -19,8 +19,8 @@ export function getScenarioTools(baseUrl?: string, token?: string): LlmTool[] {
         server: { method: 'POST', url: new URL('/api/bank/tools', baseUrl).href, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: { tool: name, ...Object.fromEntries(Object.keys(properties).map(key => [key, '{{args.' + key + '}}'])) } },
     });
     return [
-        tool('get_session_state', 'Read the latest server state after screen actions or when uncertain. Only reviewStatus pending needs confirmation. Acknowledge completed or declined decisions once.'),
-        tool('verify_demo_customer', 'Check the fictional fixture, never decide verification yourself. A failed valid check consumes one of three attempts.', { name: text('Fictional full name'), dateOfBirth: text('Fictional birth date YYYY-MM-DD'), cardLastFour: text('Four demo digits') }),
+        tool('get_session_state', 'Read server verificationStatus after screen actions or when uncertain. Verified callers stay verified across requests. Only reviewStatus pending needs confirmation. Acknowledge completed or declined decisions once.'),
+        tool('verify_demo_customer', 'Only for unverified callers who supplied all three sample details by voice. Never repeat after screen or voice verification. A failed valid check consumes one of three attempts.', { name: text('Fictional full name'), dateOfBirth: text('Fictional birth date YYYY-MM-DD'), cardLastFour: text('Four demo digits') }),
         tool('get_card_summary', 'Read the verified fictional card status.'),
         tool('get_recent_transactions', 'Retrieve fictional recent transactions after verification.'),
         tool('get_flagged_transaction', 'Retrieve the fraud-alert purchase after verification.'),

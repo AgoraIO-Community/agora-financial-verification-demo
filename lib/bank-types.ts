@@ -59,6 +59,7 @@ export type BankSnapshot = {
 export type BankResult = {
     ok: boolean;
     code: string;
+    verificationStatus: BankSnapshot['verification']['status'];
     message: string;
     snapshot: BankSnapshot;
     reviewStatus?: 'pending' | 'completed' | 'declined' | 'none';

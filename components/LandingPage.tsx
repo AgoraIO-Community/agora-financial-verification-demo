@@ -378,7 +378,10 @@ export default function LandingPage() {
       if (bankToken.current !== token) return;
       if (result.snapshot) acceptSnapshot(result.snapshot);
       if (response.status === 409) await refreshBank();
-      if (!response.ok || !result.ok) throw new Error(result.error || result.message || 'That action could not complete.');
+      // A failed third check changes the session for both the browser and the agent.
+      if (!response.ok || (!result.ok && result.code !== 'locked_out')) {
+        throw new Error(result.error || result.message || 'That action could not complete.');
+      }
       if (agoraData?.agentUid) {
         try {
           const { AgoraVoiceAI, ChatMessageType, ChatMessagePriority } = await import('agora-agent-client-toolkit');

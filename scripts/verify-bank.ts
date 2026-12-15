@@ -12,6 +12,58 @@ import { POST as stop } from '../app/api/stop-conversation/route';
 const DEMO_CUSTOMER = BANK_FIXTURES[0].customer;
 const verified = async () => { const { sessionToken: t } = await createBankSession('support', 0); await executeBankTool(t, 'verify_demo_customer', DEMO_CUSTOMER); return t; };
 const fail = (fn: () => Promise<unknown>, code: string) => assert.rejects(fn, (e: unknown) => e instanceof BankError && e.code === code);
+async function verifyMixedInputSession() {
+    const { sessionToken: token, snapshot } = await createBankSession('support', 1);
+    const identity = await allocateBankIdentity(token, 'mixed-input');
+    const capability = await bindBankSession(token, identity.channel, identity.uid);
+    await setBankAgent(token, 'mixed-agent');
+    const call = async (tool: string, args = {}) => voice(new NextRequest('http://localhost/api/bank/tools', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + capability }, body: JSON.stringify({ tool, ...args }),
+    }));
+    const originalFetch = globalThis.fetch;
+    const updates: { path: string; instructions: string }[] = [];
+    globalThis.fetch = async (url, init) => {
+        const { properties } = JSON.parse(String(init?.body));
+        updates.push({ path: new URL(String(url)).pathname, instructions: properties.llm.system_messages[0].content });
+        return Response.json({ agent_id: 'mixed-agent', status: 'RUNNING' });
+    };
+    try {
+        assert.equal((await call('lock_card', { verificationStatus: 'verified' })).status, 403);
+        assert.equal((await (await call('get_session_state')).json()).verificationStatus, 'unverified');
+        const verified = await action(new NextRequest('http://localhost/api/bank/actions', {
+            method: 'POST', headers: { 'x-demo-session': token },
+            body: JSON.stringify({ tool: 'verify_demo_customer', args: snapshot.demoCustomer }),
+        }));
+        assert.equal((await verified.json()).code, 'verified');
+        assert.equal(updates.length, 1);
+        assert.match(updates[0].path, /\/agents\/mixed-agent\/update$/);
+        assert.match(updates[0].instructions, /server has verified/i);
+        assert.ok(!updates[0].instructions.includes(snapshot.demoCustomer.name));
+        const current = await (await call('get_session_state')).json();
+        assert.equal(current.verificationStatus, 'verified');
+        assert.equal(current.reviewStatus, 'none');
+        assert.equal(current.snapshot.revision, 1);
+        const trip = { destination: 'Porto', returnDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10) };
+        const review = await (await call('set_travel_notice', trip)).json();
+        assert.equal(review.snapshot.revision, 2);
+        assert.equal(review.snapshot.travelNotice, null);
+        const decision = { reviewId: review.snapshot.pendingReview.id, decision: 'confirm' };
+        await executeBankTool(token, 'confirm_bank_action', decision);
+        const replay = await (await call('confirm_bank_action', decision)).json();
+        assert.deepEqual(replay.snapshot.travelNotice, trip);
+        assert.equal(replay.snapshot.revision, 3);
+        const saved = await (await call('get_session_state')).json();
+        assert.equal(saved.verificationStatus, 'verified');
+        assert.equal(saved.reviewStatus, 'completed');
+        await call('verify_demo_customer', snapshot.demoCustomer);
+        assert.equal(updates.length, 1);
+    } finally {
+        globalThis.fetch = originalFetch;
+        await markBankStopped(token);
+        await revokeBankSession(token);
+    }
+}
+
 async function verifyVoiceUpdates() {
     const token = await verified();
     const identity = await allocateBankIdentity(token, 'updates');
@@ -230,6 +282,7 @@ async function main() {
     const defs = getScenarioTools('https://tools.example.test', v);
     assert.equal(defs.length, 12);
     assert.ok(defs.every(d => d.type === 'function' && d.server?.headers?.Authorization === 'Bearer ' + v));
+    await verifyMixedInputSession();
     await verifyVoiceUpdates();
     if (process.env.BANK_TEST_REDIS_URL) await verifySharedStorage(process.env.BANK_TEST_REDIS_URL);
     console.log('Bank session isolation, verification/lockout, review/replay, travel, handoff, expiry and HTTP ownership checks passed.');

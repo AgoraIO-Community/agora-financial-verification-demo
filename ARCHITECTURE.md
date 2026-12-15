@@ -12,7 +12,9 @@ Preparing a card action creates a review tied to its arguments, state revision a
 
 ## Agent and UI agreement
 
-After screen actions the agent calls `get_session_state`. The server returns the current review status and action kind. A completed or declined decision is associated with its revision so later changes supersede it.
+Screen and voice share one verification state. After verification succeeds or the third failed attempt locks the session, the server replaces the bound agent’s system instructions using the same App ID and App Certificate as startup. The update runs after the state write succeeds, outside storage retries. The invite handler also checks for a transition during startup. A failed update leaves the committed result available through the tools.
+
+After a screen notification the agent calls `get_session_state`. Tool results include `verificationStatus` from the server snapshot. The state query also returns the current review status and action kind. A completed or declined decision is associated with its revision so later changes supersede it.
 
 With REST credentials, the server publishes snapshots over RTM. Otherwise the browser requests `GET /api/bank/state` with `Accept: text/event-stream` and the session header. The server uses local events or Redis Pub/Sub to signal changes. The initial signal after subscribing also covers missed events on reconnect. Signals carry no banking data. The browser reads the current snapshot through the authenticated JSON route. Closing the call releases the stream and Redis subscription.
 

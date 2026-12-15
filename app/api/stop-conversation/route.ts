@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { AgoraClient, Area } from 'agora-agents';
-import { ConvoAITokenBuilder } from 'agora-token';
-import { TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
+import { agentControlClient } from '@/lib/agora';
 import { StopConversationRequest } from '@/types/conversation';
 
 import { beginBankStop, BankError, markBankStopped } from '@/lib/bank-store';
@@ -43,24 +41,7 @@ export async function POST(request: NextRequest) {
     const shouldStop = await beginBankStop(body.bankSessionToken ?? '', agent_id);
     if (!shouldStop) return NextResponse.json({ success: true, state: 'already-stopped' });
 
-    const appId = process.env.NEXT_PUBLIC_AGORA_APP_ID;
-    const appCertificate = process.env.NEXT_AGORA_APP_CERTIFICATE;
-    if (!appId || !appCertificate) {
-      throw new Error(
-        'Missing Agora configuration. Set NEXT_PUBLIC_AGORA_APP_ID and NEXT_AGORA_APP_CERTIFICATE.',
-      );
-    }
-
-    // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
-    const client = new AgoraClient({
-      area: Area.US,
-      appId,
-      appCertificate,
-      authToken: ConvoAITokenBuilder.buildToken(
-        appId, appCertificate, 'stop', '0',
-        TOKEN_LIFETIME_SECONDS, TOKEN_LIFETIME_SECONDS,
-      ),
-    });
+    const client = agentControlClient('stop');
     try {
       await client.stopAgent(agent_id);
     } catch (error) {
