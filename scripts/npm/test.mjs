@@ -41,7 +41,7 @@ try {
     assert.equal((await fs.stat(path.join(generated, file.path))).mode & 0o777, file.mode, file.path);
     assert.ok(!file.path.split('/').some(part => /^(?:\.env(?:\.|$)|node_modules$|\.next$|\.vercel$|\.git$)/.test(part)), file.path);
   }
-  for (const file of ['.gitignore', '.npmrc', '.github/workflows/ci.yml', 'README.zh-CN.md', 'README.ja.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'pnpm-lock.yaml', 'env.local.example', 'docs/recipe-cover.webp']) {
+  for (const file of ['.gitignore', '.npmrc', '.github/workflows/ci.yml', 'README.zh-CN.md', 'README.ja.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'scripts/dev-voice.mjs', 'lib/bank-storage.ts', 'pnpm-lock.yaml', 'env.local.example', 'docs/recipe-cover.webp']) {
     assert.ok(manifest.files.some(entry => entry.path === file), 'Missing ' + file);
   }
   const generatedPackage = JSON.parse(await fs.readFile(path.join(generated, 'package.json'), 'utf8'));
@@ -59,7 +59,8 @@ try {
   for (const file of ['scripts/npm', 'docs/npm-release.md', '.github/workflows/npm-release.yml', '.github/workflows/deploy.yml']) {
     await assert.rejects(fs.stat(path.join(generated, file)), { code: 'ENOENT' });
   }
-  for (const document of ['README.md', 'README.zh-CN.md', 'README.ja.md', 'AGENTS.md', 'ARCHITECTURE.md', 'RECIPE.md', 'THIRD_PARTY_NOTICES.md']) {
+  // Validate links in every bundled Markdown file, including the recipe's nested docs.
+  for (const document of bundledPaths.filter(file => file.endsWith('.md'))) {
     const text = await fs.readFile(path.join(generated, document), 'utf8');
     for (const [, target] of text.matchAll(/\[[^\]\n]*\]\(([^)\s]+)\)/g)) {
       if (/^(?:https?:|mailto:|#)/.test(target)) continue;

@@ -63,6 +63,8 @@ Configure these repository Actions settings:
 | Variable | `VERCEL_PROJECT_ID` | Vercel project ID |
 | Variable | `VERCEL_PRODUCTION_URL` | Optional production alias override. Defaults to `https://agora-financial-verification-demo.vercel.app` |
 
+Set `REDIS_URL` in the Vercel Production environment for shared sessions and enable Vercel system environment variables. Configure `AGENT_TOOL_SERVER_URL` if the production domain needs an override. See [hosting](../README.md#storage-and-hosting).
+
 Keep the real App Certificate and optional vendor credentials in Vercel's Production environment. Do not copy them into the workflow, repository or GitHub Secrets. `NEXT_PUBLIC_AGORA_APP_ID` is public and inlined into browser code at build time; supply its actual value through the GitHub Secret named above and retain the matching value in Vercel for server runtime. The verification job uses synthetic credentials on its own runner. A separate deployment runner builds with the actual public App ID, then uploads prebuilt output. The real App Certificate is read only when server requests run on Vercel. Environment values are not downloaded to Actions.
 
 ### Automatic and manual triggers
@@ -91,7 +93,7 @@ Keep repository build settings aligned with the Vercel project. The local file i
 
 CLI `build --standalone` is required for portable prebuilt output. Without it, CLI 58.4.4 can emit function `filePathMap` entries referring to files under the build workspace's node_modules and .next directories. Those files can exist locally while being absent from the uploaded output; Vercel then fails with ENOENT while assembling functions. This CLI flag is separate from Next.js's `output: 'standalone'` setting. The workflow rejects nonempty function filePathMap entries, missing handlers and links outside the output directory before uploading.
 
-Missing configuration, verification failures and Vercel errors fail the workflow. Verification/build failures occur before publication. After Vercel publishes, the public production alias must return HTTP 200 for the page and `/api/generate-agora-token`. The deployment-specific URL can require Vercel sign-in, so the public checks use the production alias. The second check cold-starts the server and exercises runtime credential availability without starting an Agent or making a voice or model request; its token response is discarded. The run summary records the source revision and deployment URL. HTTP success does not establish human microphone/voice behavior, live model behavior or version equality at the public alias. Those need separate online acceptance.
+Missing configuration, verification failures and Vercel errors fail the workflow. Verification/build failures occur before publication. The candidate and production alias must serve the home page, reject unauthenticated token requests, create isolated sessions, renew credentials and revoke access on deletion. The smoke check uses the Vercel protection bypass only on the candidate and starts no agent.
 
 A failed post-publication check does not roll back automatically. Inspect the Actions/Vercel logs, then explicitly authorize a rollback to a known-good deployment in Vercel or revert the faulty source and deploy again. A workflow rerun can deploy its original revision, so inspect that revision before rerunning an older deployment.
 

@@ -133,7 +133,7 @@ jobs:
         env:
           CANDIDATE: ${{ steps.candidate.outputs.url }}
           VERCEL_AUTOMATION_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS }}
-        run: node "$RUNNER_TEMP/recipes-overlay/scripts/smoke.mjs" "$CANDIDATE" candidate "$NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN"
+        run: node scripts/verify-docker.mjs --deployment "$CANDIDATE" candidate "$NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN"
       - name: Promote and check production
         env:
           CANDIDATE: ${{ steps.candidate.outputs.url }}
@@ -142,4 +142,4 @@ jobs:
           overlay="$RUNNER_TEMP/recipes-overlay"
           ORIGIN="$NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN" SOURCE_SHA="$GITHUB_SHA" SOURCE_REPO="$GITHUB_REPOSITORY" \
             GITHUB_SHA="$OVERLAY_SHA" node "$overlay/scripts/promote-release.mjs"
-          node "$overlay/scripts/smoke.mjs" "$NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN" production "$NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN"
+          node scripts/verify-docker.mjs --deployment "$NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN" production "$NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN"

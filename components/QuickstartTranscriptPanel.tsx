@@ -1,8 +1,6 @@
 'use client';
 
-import { ConversationPanel } from './agent-ui/conversation-panel';
 import type { VoiceState } from './status';
-import { getScenarioPresentation } from '@/lib/presentation';
 
 type TranscriptMessage = {
   turn_id?: string | number;
@@ -28,21 +26,12 @@ export function QuickstartTranscriptPanel({
   const messages = currentInProgressMessage
     ? [...messageList, currentInProgressMessage]
     : messageList;
+  const current = messages.at(-1);
+  const isAgent = current ? String(current.uid) === agentUID : false;
   return (
-    <ConversationPanel
-      id="scenario-transcript"
-      name={getScenarioPresentation().name}
-      pending={!!currentInProgressMessage}
-      voiceState={state}
-      hidden={hidden}
-      className="demo-conversation"
-      messages={messages.map((message) => ({
-        id: `${message.uid}-${message.turn_id ?? message.createdAt ?? 'current'}`,
-        role: String(message.uid) === agentUID ? 'agent' : 'user',
-        text: message.text?.trim() || '…',
-        createdAt: message.createdAt,
-        streaming: message === currentInProgressMessage,
-      }))}
-    />
+    <section id="scenario-transcript" className="bank-caption" hidden={hidden} aria-label="Current conversation turn" aria-live="polite" aria-atomic="true">
+      <span className="bank-eyebrow">{current ? (isAgent ? 'Assistant' : 'You') : 'Voice assistant'}</span>
+      <p>{current?.text?.trim() || (state === 'connecting' ? 'Connecting your call…' : 'Your conversation will appear here, one complete turn at a time.')}</p>
+    </section>
   );
 }

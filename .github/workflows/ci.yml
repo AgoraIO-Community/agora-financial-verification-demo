@@ -8,6 +8,12 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 5
     strategy:
       fail-fast: false
       matrix:
@@ -26,4 +32,6 @@ jobs:
         run: |
           printf 'NEXT_PUBLIC_AGORA_APP_ID=0123456789abcdef0123456789abcdef\nNEXT_AGORA_APP_CERTIFICATE=fedcba9876543210fedcba9876543210\n' > .env.local
       - run: pnpm run verify
+        env:
+          BANK_TEST_REDIS_URL: redis://127.0.0.1:6379
       - run: pnpm run npm:test

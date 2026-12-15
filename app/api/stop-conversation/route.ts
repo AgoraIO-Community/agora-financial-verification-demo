@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
-import { AgoraClient, Area } from 'agora-agents';
-import { ConvoAITokenBuilder } from 'agora-token';
-import { TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
+import { NextRequest, NextResponse } from 'next/server';
+import { agentControlClient } from '@/lib/agora';
 import { StopConversationRequest } from '@/types/conversation';
+
+import { beginBankStop, BankError, markBankStopped } from '@/lib/bank-store';
+import { bankError, sameOrigin } from '@/lib/bank-http';
 
 function isAgentAlreadyStoppingOrStopped(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -24,8 +25,9 @@ function isAgentAlreadyStoppingOrStopped(error: unknown): boolean {
   return false;
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
+    sameOrigin(request);
     const body: StopConversationRequest = await request.json();
     const { agent_id } = body;
 
@@ -36,37 +38,26 @@ export async function POST(request: Request) {
       );
     }
 
-    const appId = process.env.NEXT_PUBLIC_AGORA_APP_ID;
-    const appCertificate = process.env.NEXT_AGORA_APP_CERTIFICATE;
-    if (!appId || !appCertificate) {
-      throw new Error(
-        'Missing Agora configuration. Set NEXT_PUBLIC_AGORA_APP_ID and NEXT_AGORA_APP_CERTIFICATE.',
-      );
-    }
+    const shouldStop = await beginBankStop(body.bankSessionToken ?? '', agent_id);
+    if (!shouldStop) return NextResponse.json({ success: true, state: 'already-stopped' });
 
-    // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
-    const client = new AgoraClient({
-      area: Area.US,
-      appId,
-      appCertificate,
-      authToken: ConvoAITokenBuilder.buildToken(
-        appId, appCertificate, 'stop', '0',
-        TOKEN_LIFETIME_SECONDS, TOKEN_LIFETIME_SECONDS,
-      ),
-    });
+    const client = agentControlClient('stop');
     try {
       await client.stopAgent(agent_id);
     } catch (error) {
       if (isAgentAlreadyStoppingOrStopped(error)) {
         // Treat stop as idempotent: agent is already exiting (or gone).
+        await markBankStopped(body.bankSessionToken!);
         return NextResponse.json({ success: true, state: 'already-stopping' });
       }
       throw error;
     }
 
+    await markBankStopped(body.bankSessionToken!);
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Error stopping conversation:', error);
+    if (error instanceof BankError) return bankError(error);
+    console.error('Error stopping conversation:', error instanceof Error ? error.message : 'Stop failed');
     return NextResponse.json(
       {
         error:

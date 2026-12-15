@@ -13,11 +13,13 @@ export interface AgoraTokenData {
 }
 
 export interface ClientStartRequest {
+  bankSessionToken?: string;
   requester_id: string;
   channel_name: string;
 }
 
 export interface StopConversationRequest {
+  bankSessionToken?: string;
   agent_id: string;
 }
 

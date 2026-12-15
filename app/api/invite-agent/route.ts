@@ -10,10 +10,13 @@ import {
 } from 'agora-agents';
 import { ConvoAITokenBuilder } from 'agora-token';
 import { ClientStartRequest, AgentResponse } from '@/types/conversation';
-import { TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
+import { TOKEN_LIFETIME_SECONDS, updateAgentVerification } from '@/lib/agora';
 import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
-import { getScenarioConfig, getScenarioPrompt } from '@/lib/agent-config';
-import { getScenarioTools } from '@/lib/agent-tools';
+import { getBankInstructions, getBankGreeting } from '@/lib/agent-config';
+import { getScenarioTools, getAgentToolServerUrl } from '@/lib/agent-tools';
+
+import { readBankSnapshot, bindBankSession, setBankAgent, markBankStartUncertain, BankError } from '@/lib/bank-store';
+import { bankError, sameOrigin } from '@/lib/bank-http';
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -25,6 +28,7 @@ export async function POST(request: NextRequest) {
   try {
     // --- 1. Parse request ---
 
+    sameOrigin(request);
     const body: ClientStartRequest = await request.json();
     const { requester_id, channel_name } = body;
 
@@ -33,7 +37,7 @@ export async function POST(request: NextRequest) {
     const appId = requireEnv('NEXT_PUBLIC_AGORA_APP_ID');
     const appCertificate = requireEnv('NEXT_AGORA_APP_CERTIFICATE');
 
-    if (!channel_name || !requester_id) {
+    if (typeof channel_name !== 'string' || !channel_name || channel_name.length > 64 || typeof requester_id !== 'string' || !requester_id || requester_id.length > 64) {
       return NextResponse.json(
         { error: 'channel_name and requester_id are required' },
         { status: 400 },
@@ -44,8 +48,12 @@ export async function POST(request: NextRequest) {
 
     // AgoraClient authenticates API calls to the Agora Conversational AI service.
     // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
-    const scenario = getScenarioConfig();
-    const scenarioTools = getScenarioTools();
+    const bankToken = body.bankSessionToken ?? '';
+    const snapshot = await readBankSnapshot(bankToken);
+    const toolOrigin = getAgentToolServerUrl();
+    const toolToken = await bindBankSession(bankToken, channel_name, requester_id);
+    const scenarioTools = getScenarioTools(toolOrigin, toolToken);
+    const greeting = getBankGreeting(snapshot.scenario, snapshot.verification.status);
 
     // RTM identities span channels under one App ID. Browser UIDs are below 10,000,000.
     let agentUid: string;
@@ -70,8 +78,8 @@ export async function POST(request: NextRequest) {
     // Omit vendor API keys for supported models — AgentKit infers reseller presets on start (see Agora Console / billing).
     const agent = new Agent({
       client,
-      instructions: getScenarioPrompt(scenario.id),
-      greeting: scenario.greeting,
+      instructions: getBankInstructions(snapshot),
+      greeting: greeting,
       failureMessage: 'Please wait a moment.',
       maxHistory: 50,
       // VAD controls how the agent detects the start and end of a user's turn.
@@ -94,8 +102,8 @@ export async function POST(request: NextRequest) {
         },
       },
       // RTM is required for transcript events in the browser client.
-      // This first version never enables business tools.
-      advancedFeatures: { enable_rtm: true, enable_tools: false },
+      // HTTP tools return structured results and publish authoritative UI state.
+      advancedFeatures: { enable_rtm: true, enable_tools: true },
       // Required for browser RTM events:
       // - data_channel: 'rtm' enables RTM delivery path for state/metrics/errors
       // - enable_error_message emits AGENT_ERROR payloads
@@ -123,12 +131,12 @@ export async function POST(request: NextRequest) {
       .withLlm(
         new OpenAI({
           model: RUNTIME_PROFILE.reasoning.model,
-          greetingMessage: scenario.greeting,
+          greetingMessage: greeting,
           failureMessage: 'Please wait a moment.',
           maxHistory: 15,
           tools: scenarioTools.length > 0 ? scenarioTools : undefined,
           params: {
-            max_tokens: 1024,
+            max_tokens: 180,
             temperature: 0.7,
             top_p: 0.95,
           },
@@ -138,7 +146,7 @@ export async function POST(request: NextRequest) {
         //   apiKey: requireEnv('NEXT_LLM_API_KEY'),
         //   url: requireEnv('NEXT_LLM_URL'),
         //   model: 'gpt-4o-mini',
-        //   greetingMessage: scenario.greeting,
+        //   greetingMessage: greeting,
         //   failureMessage: 'Please wait a moment.',
         //   maxHistory: 15,
         //   maxTokens: 1024,
@@ -171,7 +179,16 @@ export async function POST(request: NextRequest) {
       debug: false, // enable debug to show restful API calls in the console
     });
 
-    const agentId = await session.start();
+    let agentId: string;
+    try { agentId = await session.start(); } catch {
+      await markBankStartUncertain(bankToken);
+      throw new BankError(503, 'start_uncertain', 'The voice start could not be confirmed. This session is held to avoid duplicate starts; no tools can run. Reload later to begin a fresh demo.');
+    }
+    // A screen check can finish while the managed agent is starting.
+    const current = await setBankAgent(bankToken, agentId);
+    if (current.verification.status !== snapshot.verification.status) {
+      await updateAgentVerification(agentId, current);
+    }
 
     return NextResponse.json({
       agent_id: agentId,
@@ -180,7 +197,8 @@ export async function POST(request: NextRequest) {
       state: 'RUNNING',
     } as AgentResponse);
   } catch (error) {
-    console.error('Error starting conversation:', error);
+    if (error instanceof BankError) return bankError(error);
+    console.error('Error starting conversation:', error instanceof Error ? error.message : 'Startup failed');
     return NextResponse.json(
       {
         error:

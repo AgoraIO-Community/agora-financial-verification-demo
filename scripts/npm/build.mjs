@@ -9,6 +9,7 @@ const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 
 const rootFiles = new Set(['package.json', 'pnpm-lock.yaml', 'env.local.example', 'README.md', 'README.zh-CN.md', 'README.ja.md', 'AGENTS.md', 'CLAUDE.md', 'ARCHITECTURE.md', 'RECIPE.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'Dockerfile', '.dockerignore', '.gitignore', '.gitattributes', '.npmrc', '.nvmrc', '.vercelignore', 'components.json', 'eslint.config.mjs', 'next.config.mjs', 'postcss.config.mjs', 'tsconfig.json', 'vercel.json']);
 const roots = new Set(['app', 'components', 'lib', 'types', 'styles', 'ui', 'public', 'scripts']);
 const workflows = new Set(['.github/workflows/ci.yml', '.github/workflows/docker.yml']);
+const recipeDocs = new Set(['docs/recipe-cover.webp', 'docs/CARD-SUPPORT-BUILD-PLAN.md', 'docs/IMPLEMENTATION-REVIEW.md']);
 
 try {
   if (Number(process.versions.node.split('.')[0]) !== 24) throw new Error('Build with Node.js 24.');
@@ -27,7 +28,8 @@ try {
   const tracked = git('ls-files', '-z').split('\0').filter(Boolean);
   const selected = tracked.filter(file => {
     const parts = file.split('/');
-    return (rootFiles.has(file) || roots.has(parts[0]) || workflows.has(file) || file === 'docs/recipe-cover.webp') &&
+    const screenshot = file.startsWith('.github/images/') && /\.(?:png|jpe?g|webp)$/i.test(file);
+    return (rootFiles.has(file) || roots.has(parts[0]) || workflows.has(file) || recipeDocs.has(file) || screenshot) &&
       !file.startsWith('scripts/npm/') &&
       !parts.some(part => /^(?:\.env(?:\.|$)|node_modules$|\.git$|\.next(?:-|$)|\.vercel$|\.pnpm-store$|\.scenario-data$|evidence$|coverage$|__screenshots__$)/i.test(part)) &&
       !/\.(?:log|tgz|tsbuildinfo|woff2?|ttf|otf)$/i.test(file);
@@ -74,13 +76,13 @@ try {
     await fs.copyFile(path.join(root, 'LICENSE'), path.join(staging, 'LICENSE'));
     await fs.writeFile(path.join(staging, 'template-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
     await fs.writeFile(path.join(staging, 'package.json'), JSON.stringify({
-      name: pkg.name, version: pkg.version, description: 'Create a complete editable Agora Financial Verification Assistant demo.',
+      name: pkg.name, version: pkg.version, description: 'Create a complete editable Agora Bank Card Support demo.',
       type: 'module', license: 'MIT', engines: { node: '24.x' },
       bin: { [pkg.name]: 'bin/create.mjs' }, files: ['bin/', 'template/', 'template-manifest.json', 'README.md', 'LICENSE'],
       repository: pkg.repository, homepage: pkg.homepage, bugs: pkg.bugs,
       publishConfig: { access: 'public', registry: 'https://registry.npmjs.org/' },
     }, null, 2) + '\n');
-    await fs.writeFile(path.join(staging, 'README.md'), `# ${pkg.name}\n\nCreate a complete editable Next.js Financial Verification Assistant demo. Requires Node.js 24 and pnpm 9.15.9.\n\n\`\`\`bash\nnpx ${pkg.name}@${pkg.version} my-app\ncd my-app\npnpm install --frozen-lockfile\ncp env.local.example .env.local\n# Fill in your own Agora credentials.\npnpm dev\n\`\`\`\n\nThe destination must be new or empty. Creation does not install dependencies, initialize Git or configure credentials. The template is bundled; generation makes no network requests. This is a project generator, not an SDK.\n\nRead the generated README for capabilities, third-party notices and scenario-specific conversation limits. Keep server credentials private.\n\nSource: ${pkg.homepage.replace(/#readme$/, '')}/tree/${sourceCommit}\n\n${sourceDirty ? 'Local preview includes uncommitted source; not a release snapshot.' : 'Built from a clean source checkout.'} File hashes are recorded in template-manifest.json.\n`);
+    await fs.writeFile(path.join(staging, 'README.md'), `# ${pkg.name}\n\nCreate a complete editable Next.js Financial Verification Assistant demo. Requires Node.js 24 and pnpm 9.15.9.\n\n\`\`\`bash\nnpx ${pkg.name}@${pkg.version} my-app\ncd my-app\npnpm install --frozen-lockfile\ncp env.local.example .env.local\n# Set the App ID and App Certificate. Install cloudflared or set AGENT_TOOL_SERVER_URL.\npnpm dev:voice\n\`\`\`\n\nThe destination must be new or empty. Creation does not install dependencies, initialize Git or configure credentials. The template is bundled; generation makes no network requests. This is a project generator, not an SDK.\n\nRead the generated README for capabilities, third-party notices and scenario-specific conversation limits. Keep server credentials private.\n\nSource: ${pkg.homepage.replace(/#readme$/, '')}/tree/${sourceCommit}\n\n${sourceDirty ? 'Local preview includes uncommitted source; not a release snapshot.' : 'Built from a clean source checkout.'} File hashes are recorded in template-manifest.json.\n`);
     const result = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--cache', path.join(output, '.npm-cache'), '--pack-destination', output], { cwd: staging, encoding: 'utf8' }));
     console.log(path.join(output, result[0].filename));
   } finally {
