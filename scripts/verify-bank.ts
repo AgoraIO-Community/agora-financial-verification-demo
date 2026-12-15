@@ -96,9 +96,67 @@ async function verifyVoiceUpdates() {
     }
 }
 
+async function verifyPurchaseReviews() {
+    const { sessionToken, snapshot } = await createBankSession('fraud-alert', 1);
+    const identity = await allocateBankIdentity(sessionToken, 'purchase-review');
+    const capability = await bindBankSession(sessionToken, identity.channel, identity.uid);
+    const call = (tool: string, args = {}) => executeBankTool(capability, tool, args, true);
+    const feedback = { transactionId: 'txn-flagged', recognized: false };
+    const both = { ...feedback, requestedAction: 'lock_and_open_case' };
+    try {
+        await fail(() => call('record_transaction_response', both), 'verification_required');
+        await call('verify_demo_customer', snapshot.demoCustomer);
+        await fail(() => call('record_transaction_response', both), 'transaction_required');
+        const original = await call('get_flagged_transaction');
+        await fail(() => call('record_transaction_response', { ...both, recognized: true }), 'invalid_input');
+        await fail(() => call('record_transaction_response', { ...feedback, requestedAction: 'other' }), 'invalid_input');
+        assert.deepEqual(await readBankSnapshot(sessionToken), original.snapshot);
+        const prepared = await call('record_transaction_response', both);
+        const review = prepared.snapshot.pendingReview!;
+        assert.equal(review?.kind, 'lock_card_and_open_case');
+        assert.equal(review.args.transactionId, feedback.transactionId);
+        assert.equal(prepared.snapshot.revision, original.snapshot.revision + 1);
+        assert.equal(prepared.snapshot.transactions.find(t => t.id === feedback.transactionId)?.response, 'unrecognized');
+        assert.equal(prepared.snapshot.card?.status, 'active');
+        assert.equal(prepared.snapshot.case, null);
+
+        // A duplicate answer, standalone lock or unrelated handoff must not replace the combined review.
+        for (const duplicate of [
+            await call('record_transaction_response', both),
+            await call('record_transaction_response', feedback),
+            await call('lock_card'),
+            await call('request_specialist_handoff', { reason: 'Card assistance', summary: 'Question' }),
+        ]) {
+            assert.deepEqual(duplicate.snapshot.pendingReview, review);
+            assert.equal(duplicate.snapshot.revision, review.revision);
+        }
+        await call('confirm_bank_action', { reviewId: review.id, decision: 'decline' });
+        const recorded = await call('record_transaction_response', { ...feedback, requestedAction: 'record_only' });
+        assert.equal(recorded.snapshot.pendingReview, null);
+        assert.equal(recorded.snapshot.card?.status, 'active');
+        assert.equal(recorded.snapshot.case, null);
+        const only = await call('record_transaction_response', { ...feedback, requestedAction: 'lock_card' });
+        assert.equal(only.snapshot.pendingReview?.kind, 'lock_card');
+        const upgraded = await call('lock_card_and_open_case', { transactionId: feedback.transactionId });
+        assert.equal(upgraded.snapshot.pendingReview?.kind, 'lock_card_and_open_case');
+        const stale = { reviewId: only.snapshot.pendingReview!.id, decision: 'confirm' };
+        await fail(() => call('confirm_bank_action', stale), 'review_expired');
+        const current = { reviewId: upgraded.snapshot.pendingReview!.id, decision: 'confirm' };
+        const done = await call('confirm_bank_action', current);
+        assert.equal(done.snapshot.card?.status, 'locked');
+        assert.equal(done.snapshot.case?.transactionId, feedback.transactionId);
+        assert.deepEqual((await call('confirm_bank_action', current)).snapshot, done.snapshot);
+        assert.deepEqual((await call('record_transaction_response', both)).snapshot, done.snapshot);
+    } finally {
+        await markBankStopped(sessionToken);
+        await revokeBankSession(sessionToken);
+    }
+}
+
 async function verifySharedStorage(url: string) {
     process.env.REDIS_URL = url;
     try {
+        await verifyPurchaseReviews();
         await verifyVoiceUpdates();
         const token = await verified();
         const identity = await allocateBankIdentity(token, 'shared-channel');
@@ -107,8 +165,13 @@ async function verifySharedStorage(url: string) {
         await executeBankTool(tool, 'get_flagged_transaction', {}, true);
         const transactionId = 'txn-flagged';
         await executeBankTool(token, 'record_transaction_response', { transactionId, recognized: false });
-        const prepared = await executeBankTool(tool, 'lock_card_and_open_case', { transactionId }, true);
-        const decision = { reviewId: prepared.snapshot.pendingReview!.id, decision: 'confirm' };
+        await Promise.all([
+            executeBankTool(tool, 'lock_card_and_open_case', { transactionId }, true),
+            executeBankTool(token, 'lock_card', {}),
+        ]);
+        const prepared = await readBankSnapshot(token);
+        assert.equal(prepared.pendingReview?.kind, 'lock_card_and_open_case');
+        const decision = { reviewId: prepared.pendingReview!.id, decision: 'confirm' };
         closeBankStorage();
         const [click, callback] = await Promise.all([
             executeBankTool(token, 'confirm_bank_action', decision),
@@ -116,7 +179,7 @@ async function verifySharedStorage(url: string) {
         ]);
         assert.ok(click.snapshot.case?.reference);
         assert.deepEqual(click.snapshot, callback.snapshot);
-        assert.equal(click.snapshot.revision, prepared.snapshot.revision + 1);
+        assert.equal(click.snapshot.revision, prepared.revision + 1);
         await markBankStopped(token);
         await fail(() => executeBankTool(tool, 'get_session_state', {}, true), 'session_expired');
         await revokeBankSession(token);
@@ -280,7 +343,10 @@ async function main() {
     const wrongStop = await stop(new NextRequest('http://localhost/api/stop-conversation', { method: 'POST', body: JSON.stringify({ agent_id: 'foreign', bankSessionToken: routeToken }) }));
     assert.equal(wrongStop.status, 403);
     const defs = getScenarioTools('https://tools.example.test', v);
-    assert.equal(defs.length, 12);
+    await verifyPurchaseReviews();
+    assert.equal(defs.some(d => d.function.name === 'lock_card_and_open_case'), false);
+    const responseTool = defs.find(d => d.function.name === 'record_transaction_response');
+    assert.equal(responseTool?.server?.body?.requestedAction, '{{args.requestedAction}}');
     assert.ok(defs.every(d => d.type === 'function' && d.server?.headers?.Authorization === 'Bearer ' + v));
     await verifyMixedInputSession();
     await verifyVoiceUpdates();
