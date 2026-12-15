@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-基于 Agora、Next.js 和服务端工具的虚构银行语音演示。界面随任务变化，显示身份验证、交易详情、操作确认和卡片状态或案件回执。工具结果返回模型，RTM 将服务端状态推送到浏览器。
+基于 Agora、Next.js 和服务端工具的虚构银行语音演示。界面随任务变化，显示身份验证、交易详情、操作确认和卡片状态或案件回执。工具结果返回模型，浏览器同步服务端状态。
 
 ## 功能
 
@@ -19,19 +19,22 @@
 ```bash
 cp env.local.example .env.local
 pnpm install --frozen-lockfile
-pnpm run doctor
-pnpm dev
 ```
 
-在 `.env.local` 中配置 `NEXT_PUBLIC_AGORA_APP_ID`、服务端 `NEXT_AGORA_APP_CERTIFICATE`、`AGENT_TOOL_SERVER_URL`、`AGORA_CUSTOMER_ID` 和 `AGORA_CUSTOMER_SECRET`。后两项是 RTM 推送使用的 Agora REST 凭据，不是 App Certificate。启用 Conversational AI 和 RTM。
+在 Agora 项目启用 Conversational AI 和 RTM。安装 cloudflared（macOS 可执行 `brew install cloudflared`）。复制配置文件后，在 `.env.local` 中填写 `NEXT_PUBLIC_AGORA_APP_ID` 和服务端 `NEXT_AGORA_APP_CERTIFICATE`。
 
-本地执行 `ngrok http 3000`，将 HTTPS 源地址（不含路径）填入工具地址，修改后重启应用。完整语音流程需要所有配置；请先解决 doctor 警告。不要公开服务端密钥。
+`pnpm dev:voice` 自动启动临时 Cloudflare 隧道，只转发带授权头的 `POST /api/bank/tools` 请求。按 Ctrl+C 关闭。已有公网 HTTPS 地址时，可填入 `AGENT_TOOL_SERVER_URL`，直接运行 `pnpm dev`。语音工具执行后，浏览器通过会话事件流收到通知并获取最新状态。重连和语音轮次切换时也会刷新。可同时配置 `AGORA_CUSTOMER_ID` 和 `AGORA_CUSTOMER_SECRET` 开启即时 RTM 推送。
+
+```bash
+pnpm run doctor
+pnpm dev:voice
+```
 
 仅使用当前会话界面提供的虚构姓名、生日和卡尾号。新会话会选择不同的客户和交易记录，同一通话内的数据保持一致。操作需先查看确认内容，再明确确认或拒绝。不要输入真实身份资料或银行卡密码。
 
 ## 状态与验证
 
-无需银行 API、Redis 或数据库。状态保存在单个 Node 进程中，到期或重启后失效。多实例或无服务器部署必须先添加共享状态存储；不能直接认为 Vercel 部署与本地等价。浏览器存储不是银行数据来源。
+本地默认使用单进程内存，重启会清空会话。Vercel 或多实例部署需要配置服务端 `REDIS_URL`，连接同一个 Redis 6.2+ 主节点。会话在创建 30 分钟后过期。在 Vercel 启用系统环境变量，生产回调默认使用 `VERCEL_PROJECT_PRODUCTION_URL`。预览环境需设置 Agora 可访问的 `AGENT_TOOL_SERVER_URL`。
 
 运行 `pnpm run verify`。离线检查和构建不能证明语音与 RTM 已正常运行，需另行验证语音、工具结果、模型响应和 UI 更新的完整流程。
 

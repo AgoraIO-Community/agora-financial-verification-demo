@@ -4,7 +4,7 @@ import { ConvoAITokenBuilder } from 'agora-token';
 import { TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 import { StopConversationRequest } from '@/types/conversation';
 
-import { bankEntry, BankError, markBankStopped } from '@/lib/bank-store';
+import { beginBankStop, BankError, markBankStopped } from '@/lib/bank-store';
 import { bankError, sameOrigin } from '@/lib/bank-http';
 
 function isAgentAlreadyStoppingOrStopped(error: unknown): boolean {
@@ -40,10 +40,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const bank = bankEntry(body.bankSessionToken ?? '');
-    if (bank.stoppedAgentId === agent_id) return NextResponse.json({ success: true, state: 'already-stopped' });
-    if (bank.agentId !== agent_id) throw new BankError(403, 'agent_mismatch', 'This voice call belongs to a different session.');
-    delete bank.toolToken;
+    const shouldStop = await beginBankStop(body.bankSessionToken ?? '', agent_id);
+    if (!shouldStop) return NextResponse.json({ success: true, state: 'already-stopped' });
 
     const appId = process.env.NEXT_PUBLIC_AGORA_APP_ID;
     const appCertificate = process.env.NEXT_AGORA_APP_CERTIFICATE;
@@ -68,13 +66,13 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       if (isAgentAlreadyStoppingOrStopped(error)) {
         // Treat stop as idempotent: agent is already exiting (or gone).
-        markBankStopped(body.bankSessionToken!);
+        await markBankStopped(body.bankSessionToken!);
         return NextResponse.json({ success: true, state: 'already-stopping' });
       }
       throw error;
     }
 
-    markBankStopped(body.bankSessionToken!);
+    await markBankStopped(body.bankSessionToken!);
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof BankError) return bankError(error);

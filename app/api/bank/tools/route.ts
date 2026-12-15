@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
         if (typeof tool !== 'string')
             throw new BankError(400, 'invalid_request', 'Provide a tool.');
         const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
-        const result = executeBankTool(token, tool, args, true);
+        const result = await executeBankTool(token, tool, args, true);
         const uiNotified = await publishBankState(token, result.snapshot, true);
         return bankResponse({ ...result, uiNotified });
     }

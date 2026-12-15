@@ -6,7 +6,7 @@
 - Six curated fictional profiles with seven transactions per session, stable dates and merchant descriptions. New sessions rotate profiles; active sessions retain their data.
 - Server verification, transaction review/selection, explicit action confirmation, card locks, one simulated dispute case per session, travel notices and specialist-handoff records.
 - Dynamic banking views using the shared Agora palette, speaker-labeled current-turn captions, a voice visualizer and lightweight reduced-motion-aware effects.
-- Structured tool results for the model and scoped RTM snapshots for the browser. No continuous polling or transcript-triggered bank actions.
+- Structured tool results for the model and scoped HTTP change notifications or RTM snapshots for the browser. No continuous polling or transcript-triggered bank actions.
 - Bounded, expiring in-memory sessions; separate browser and agent capabilities; idempotent confirmations and stop handling.
 
 ## Design improvements included
@@ -19,7 +19,7 @@ The browser follows the server's selected transaction, including selections init
 
 ## Open decisions and next improvements
 
-1. **Hosting:** the current design targets a single Node process. Before a multi-instance Vercel preview, select a shared state adapter. Redis is not required for the local/single-instance recipe.
+1. **Hosting** uses local memory by default and shared Redis on Vercel. See the [deployment requirements](../README.md#storage-and-hosting).
 2. **Actual outbound calls:** fraud-alert mode is a browser conversation. Real telephone delivery needs a separate configured telephony integration and acceptance test; it is not part of this build.
 3. **Real authentication:** the visible sample profile and model-interpreted spoken confirmation demonstrate flow, not authorization for a real bank account. An actual integration should use its existing authenticated customer session and appropriate transaction approval. Session-bound HTTP access and RTC token allocation do not establish provider-enforced per-channel RTM permissions; review those permissions before sending real account data.
 4. **Unexpected start failures:** an uncertain provider start is held rather than retried blindly. A production extension should reconcile provider sessions before offering a retry; current unattended agents have an idle timeout.
@@ -28,6 +28,9 @@ The browser follows the server's selected transaction, including selections init
 Travel notices and human handoffs remain clearly fictional capabilities. No real staff contact, card change or reimbursement is promised.
 
 ## Validation
+
+- Chrome with synthetic microphone audio and a managed Agora agent exercised travel notice confirmation by click in both memory and Redis modes. The agent acknowledged the saved notice. Declining a subsequent change preserved the earlier destination. The fraud-alert run displayed the flagged transaction before the caller replied.
+- In a separate controlled check, a delayed tool callback during a quiet interval refreshed the transaction view without another speech turn.
 
 - Type checking, lint, mock bank/HTTP regressions and independent lifecycle/confirmation probes passed during development.
 - Production webpack build passed; default Turbopack encountered a sandbox helper-port permission error.

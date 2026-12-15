@@ -1,5 +1,6 @@
 'use client';
 
+import { PreCallBuildButton } from './QuickstartPreCallCard';
 import { ArrowUpRight, CreditCard, PhoneIncoming, ShieldCheck } from 'lucide-react';
 import type { MouseEventHandler } from 'react';
 
@@ -30,7 +31,7 @@ export function BankWelcome({ scenario, onScenario, onStart, onBuild, loading, e
     {error && <p role="alert" className="bank-error">{error}</p>}
     <div className="bank-button-row">
       <button className="bank-primary" type="button" disabled={loading} onClick={onStart}>{loading ? 'Connecting…' : scenario === 'support' ? 'Talk to card support' : 'Try the fraud alert'} <ArrowUpRight size={17} /></button>
-      <button className="bank-link" type="button" onClick={onBuild}>Build this experience</button>
+      <PreCallBuildButton onBuild={onBuild} />
     </div>
   </section>;
 }

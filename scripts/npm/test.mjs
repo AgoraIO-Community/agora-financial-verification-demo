@@ -41,7 +41,7 @@ try {
     assert.equal((await fs.stat(path.join(generated, file.path))).mode & 0o777, file.mode, file.path);
     assert.ok(!file.path.split('/').some(part => /^(?:\.env(?:\.|$)|node_modules$|\.next$|\.vercel$|\.git$)/.test(part)), file.path);
   }
-  for (const file of ['.gitignore', '.npmrc', '.github/workflows/ci.yml', 'README.zh-CN.md', 'README.ja.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'pnpm-lock.yaml', 'env.local.example', 'docs/recipe-cover.webp']) {
+  for (const file of ['.gitignore', '.npmrc', '.github/workflows/ci.yml', 'README.zh-CN.md', 'README.ja.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'scripts/dev-voice.mjs', 'lib/bank-storage.ts', 'pnpm-lock.yaml', 'env.local.example', 'docs/recipe-cover.webp']) {
     assert.ok(manifest.files.some(entry => entry.path === file), 'Missing ' + file);
   }
   const generatedPackage = JSON.parse(await fs.readFile(path.join(generated, 'package.json'), 'utf8'));

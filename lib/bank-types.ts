@@ -61,5 +61,7 @@ export type BankResult = {
     code: string;
     message: string;
     snapshot: BankSnapshot;
+    reviewStatus?: 'pending' | 'completed' | 'declined' | 'none';
+    actionKind?: BankActionKind;
     uiNotified?: boolean;
 };

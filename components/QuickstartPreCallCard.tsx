@@ -46,6 +46,10 @@ function ScenarioFeatures({ scenario }: { scenario: ScenarioPresentation }) {
   );
 }
 
+export function PreCallBuildButton({ onBuild }: { onBuild: React.MouseEventHandler<HTMLButtonElement> }) {
+  return <Button size="lg" variant="outline" onClick={onBuild}>Build Now</Button>;
+}
+
 export function QuickstartPreCallCard({
   scenario,
   isLoading,
@@ -82,7 +86,7 @@ export function QuickstartPreCallCard({
           )}
           {isLoading ? 'Connecting…' : scenario.startLabel}
         </Button>
-        <Button size="lg" variant="outline" onClick={onBuild}>Build Now</Button>
+        <PreCallBuildButton onBuild={onBuild} />
       </div>
       <UseCaseRequestLink onOpen={onRequestUseCase} />
       {error ? (

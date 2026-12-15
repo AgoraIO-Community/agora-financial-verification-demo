@@ -27,11 +27,12 @@ function standaloneOrigin() {
   return url.origin;
 }
 
-async function verifyHttp(origin) {
+async function verifyHttp(origin, headers = {}) {
   let ready = false;
-  for (let attempt = 0; attempt < 60; attempt++) {
+  for (let attempt = 0; attempt < (process.argv[2] === '--deployment' ? 1 : 60); attempt++) {
     try {
-      const response = await fetch(origin, { signal: AbortSignal.timeout(2000) });
+      const response = await fetch(origin, { headers, redirect: 'error', signal: AbortSignal.timeout(5000) });
+      await response.body?.cancel();
       if (response.ok) { ready = true; break; }
     } catch { /* Retry only while the local server starts. */ }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -41,7 +42,8 @@ async function verifyHttp(origin) {
   async function request(path, { method = 'GET', token, body, status = 200 } = {}) {
     const response = await fetch(origin + path, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(token ? { 'x-demo-session': token } : {}) },
+      redirect: 'error',
+      headers: { ...headers, 'Content-Type': 'application/json', ...(token ? { 'x-demo-session': token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(10000),
     });
@@ -79,15 +81,41 @@ async function verifyHttp(origin) {
     assert.equal(renewed.channel, first.channel, 'Renewal must retain the owner session channel.');
     assert.ok(renewed.token.length > 20);
 
-    await request('/api/bank/session', { method: 'DELETE', token: sessions[0] });
-    const revoked = await request('/api/generate-agora-token', { token: sessions[0], status: 401 });
-    assert.equal(revoked.code, 'session_expired');
+    const removed = sessions[0];
+    await request('/api/bank/session', { method: 'DELETE', token: removed });
     sessions.shift();
+    const revoked = await request('/api/generate-agora-token', { token: removed, status: 401 });
+    assert.equal(revoked.code, 'session_expired');
     const unaffected = await request('/api/generate-agora-token', { token: sessions[0] });
     assert.equal(unaffected.channel, second.channel, 'Resetting one session must not revoke another.');
   } finally {
     for (const token of sessions) await request('/api/bank/session', { method: 'DELETE', token });
   }
+}
+
+async function checkDeployment() {
+  const [, , , base, mode, expectedOrigin] = process.argv;
+  const url = new URL(base);
+  assert.ok(['candidate', 'production'].includes(mode) && expectedOrigin);
+  assert.ok(url.protocol === 'https:' && url.hostname.endsWith('.vercel.app') && !url.username && !url.password && !url.port);
+  assert.equal(url.origin === expectedOrigin, mode === 'production', 'Unexpected deployment hostname');
+  const bypass = process.env.VERCEL_AUTOMATION_BYPASS;
+  const headers = mode === 'candidate' && bypass ? { 'x-vercel-protection-bypass': bypass } : {};
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await verifyHttp(url.origin, headers);
+      console.log(`Session and token checks passed for ${mode}`);
+      return;
+    } catch (error) {
+      if (attempt === 5) throw error;
+      await new Promise(resolve => setTimeout(resolve, 4000));
+    }
+  }
+}
+
+if (process.argv[2] === '--deployment') {
+  await checkDeployment();
+  process.exit(0);
 }
 
 let started = false;

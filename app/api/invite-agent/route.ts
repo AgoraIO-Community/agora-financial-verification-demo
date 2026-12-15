@@ -15,9 +15,8 @@ import { RUNTIME_PROFILE } from '@/lib/runtime-profile';
 import { getScenarioConfig, getScenarioPrompt, getBankGreeting } from '@/lib/agent-config';
 import { getScenarioTools, getAgentToolServerUrl } from '@/lib/agent-tools';
 
-import { bankEntry, bindBankSession, setBankAgent, markBankStartUncertain, BankError } from '@/lib/bank-store';
+import { readBankSnapshot, bindBankSession, setBankAgent, markBankStartUncertain, BankError } from '@/lib/bank-store';
 import { bankError, sameOrigin } from '@/lib/bank-http';
-import { bankRtmConfigured } from '@/lib/bank-events';
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -51,12 +50,11 @@ export async function POST(request: NextRequest) {
     // area: change to Area.EU or Area.AP for European or Asia-Pacific deployments.
     const scenario = getScenarioConfig();
     const bankToken = body.bankSessionToken ?? '';
-    const bank = bankEntry(bankToken);
+    const snapshot = await readBankSnapshot(bankToken);
     const toolOrigin = getAgentToolServerUrl();
-    if (!bankRtmConfigured()) throw new BankError(503, 'rtm_not_configured', 'Configure AGORA_CUSTOMER_ID and AGORA_CUSTOMER_SECRET for tool-driven RTM updates.');
-    const toolToken = bindBankSession(bankToken, channel_name, requester_id);
+    const toolToken = await bindBankSession(bankToken, channel_name, requester_id);
     const scenarioTools = getScenarioTools(toolOrigin, toolToken);
-    const greeting = getBankGreeting(bank.snapshot.scenario);
+    const greeting = getBankGreeting(snapshot.scenario);
 
     // RTM identities span channels under one App ID. Browser UIDs are below 10,000,000.
     let agentUid: string;
@@ -81,7 +79,7 @@ export async function POST(request: NextRequest) {
     // Omit vendor API keys for supported models — AgentKit infers reseller presets on start (see Agora Console / billing).
     const agent = new Agent({
       client,
-      instructions: getScenarioPrompt(scenario.id, bank.snapshot.scenario, bank.snapshot.demoCustomer),
+      instructions: getScenarioPrompt(scenario.id, snapshot.scenario, snapshot.demoCustomer),
       greeting: greeting,
       failureMessage: 'Please wait a moment.',
       maxHistory: 50,
@@ -184,10 +182,10 @@ export async function POST(request: NextRequest) {
 
     let agentId: string;
     try { agentId = await session.start(); } catch {
-      markBankStartUncertain(bankToken);
+      await markBankStartUncertain(bankToken);
       throw new BankError(503, 'start_uncertain', 'The voice start could not be confirmed. This session is held to avoid duplicate starts; no tools can run. Reload later to begin a fresh demo.');
     }
-    setBankAgent(bankToken, agentId);
+    await setBankAgent(bankToken, agentId);
 
     return NextResponse.json({
       agent_id: agentId,

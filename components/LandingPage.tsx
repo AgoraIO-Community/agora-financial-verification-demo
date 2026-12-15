@@ -156,16 +156,33 @@ export default function LandingPage() {
       // Subscribe to state updates before inviting the agent. If setup fails,
       // do not leave an apparently active session with no assistant.
       const { default: AgoraRTM } = await import('agora-rtm');
-      const rtm: RTMClient = new AgoraRTM.RTM(process.env.NEXT_PUBLIC_AGORA_APP_ID!, responseData.uid);
-      startingRtm = rtm;
-      await rtm.login({ token: responseData.token });
-      await rtm.subscribe(responseData.channel);
-      const invite = await fetch('/api/invite-agent', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requester_id: responseData.uid, channel_name: responseData.channel, bankSessionToken: bank.sessionToken } as ClientStartRequest),
+      const client = new AgoraRTM.RTM(process.env.NEXT_PUBLIC_AGORA_APP_ID!, responseData.uid);
+      startingRtm = client;
+      const ready = client.login({ token: responseData.token }).then(async () => {
+        await client.subscribe(responseData.channel);
+        return client;
       });
-      const agentData = await invite.json() as AgentResponse & { error?: string };
-      if (!invite.ok || !agentData.agent_uid || !agentData.agent_id) throw new Error(agentData.error || 'The assistant could not start.');
+      const [agentData, rtm] = await Promise.all([
+        ready.then(async () => {
+          try {
+            const invite = await fetch('/api/invite-agent', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ requester_id: responseData.uid, channel_name: responseData.channel, bankSessionToken: bank.sessionToken } as ClientStartRequest),
+            });
+            const agent = await invite.json() as AgentResponse & { error?: string };
+            if (!invite.ok || !agent.agent_uid || !agent.agent_id) {
+              setAgentJoinError(true);
+              throw new Error(agent.error || 'The assistant could not start.');
+            }
+            return agent;
+          } catch (cause) {
+            const err = cause instanceof Error ? cause : new Error('The assistant could not start.');
+            console.error('Failed to start conversation with agent:', err);
+            throw err;
+          }
+        }),
+        ready,
+      ]);
 
       // 3. All dependencies ready — store state and show conversation
       setRtmClient(rtm);
@@ -271,18 +288,72 @@ export default function LandingPage() {
     };
   }, [showConversation, agoraData, handleEndConversation]);
 
+  const refreshBank = useCallback(async () => {
+    const token = bankToken.current;
+    if (!token) return;
+    try {
+      const response = await fetch('/api/bank/state', { headers: { 'x-demo-session': token } });
+      const data = await response.json();
+      if (bankToken.current !== token) return;
+      if (response.ok) acceptSnapshot(data.snapshot);
+      else setBankError(data.error || 'The demo state is unavailable. End this call and start a new demo.');
+    } catch {
+      if (bankToken.current === token) setBankError('Could not refresh your demo state. Reconnect or try a screen action.');
+    }
+  }, [acceptSnapshot]);
+
+  // Use a credentialed fetch so the session token never goes into a URL.
+  // Every event, including the initial one after reconnect, invalidates the snapshot.
+  useEffect(() => {
+    const token = bankToken.current;
+    if (!rtmClient || !token) return;
+    const headers = { 'x-demo-session': token, Accept: 'text/event-stream' };
+    const controller = new AbortController();
+    const { signal } = controller;
+    let retry: number | undefined;
+    let backoff = 1000;
+    async function watch() {
+      try {
+        const response = await fetch('/api/bank/state', { headers, signal });
+        if (response.status === 204 || response.status === 401) return;
+        if (!response.ok || !response.body) throw new Error('State stream unavailable');
+        const reader = response.body.getReader();
+        while (!signal.aborted) {
+          const { done } = await reader.read();
+          if (done) break;
+          backoff = 1000;
+          if (bankToken.current === token) await refreshBank();
+        }
+      } catch { /* Keep the turn-based recovery path available while reconnecting. */ }
+      if (!signal.aborted && bankToken.current === token) {
+        retry = window.setTimeout(watch, backoff);
+        backoff = Math.min(backoff * 2, 15000);
+      }
+    }
+    void watch();
+    return () => {
+      controller.abort();
+      window.clearTimeout(retry);
+    };
+  }, [rtmClient, refreshBank]);
+
+  // Turn transitions still recover dropped notifications.
+  useEffect(() => {
+    if (rtmClient && (ui.activity.state === 'speaking' || ui.activity.state === 'listening')) {
+      void refreshBank();
+    }
+  }, [rtmClient, ui.activity.state, refreshBank]);
+
+  const reviewExpiry = bankSnapshot?.pendingReview?.expiresAt;
+  useEffect(() => {
+    if (!rtmClient || !reviewExpiry) return;
+    const timer = window.setTimeout(refreshBank, Math.max(0, reviewExpiry - Date.now()) + 100);
+    return () => window.clearTimeout(timer);
+  }, [rtmClient, reviewExpiry, refreshBank]);
+
   useEffect(() => {
     if (!rtmClient || !bankToken.current) return;
     const token = bankToken.current;
-    const refresh = async () => {
-      try {
-        const response = await fetch('/api/bank/state', { headers: { 'x-demo-session': token } });
-        const data = await response.json();
-        if (bankToken.current !== token) return;
-        if (response.ok) acceptSnapshot(data.snapshot);
-        else setBankError(data.error || 'The demo state is unavailable. End this call and start a new demo.');
-      } catch { if (bankToken.current === token) setBankError('Could not refresh your demo state. Reconnect or try a screen action.'); }
-    };
     const onMessage = (event: { message: string | Uint8Array; publisher: string; channelName: string }) => {
       if (event.publisher !== 'bank-server' || event.channelName !== agoraData?.channel) return;
       try {
@@ -291,11 +362,11 @@ export default function LandingPage() {
       } catch { /* Other Agora messages are handled by the voice toolkit. */ }
     };
     rtmClient.addEventListener('message', onMessage);
-    const onLinkState = (event: { currentState: string }) => { if (event.currentState === 'CONNECTED') void refresh(); };
+    const onLinkState = (event: { currentState: string }) => { if (event.currentState === 'CONNECTED') void refreshBank(); };
     rtmClient.addEventListener('linkState', onLinkState);
-    void refresh();
+    void refreshBank();
     return () => { rtmClient.removeEventListener('message', onMessage); rtmClient.removeEventListener('linkState', onLinkState); };
-  }, [rtmClient, acceptSnapshot, agoraData?.channel]);
+  }, [rtmClient, acceptSnapshot, agoraData?.channel, refreshBank]);
 
   const handleBankAction = async (tool: string, args: Record<string, unknown> = {}) => {
     const token = bankToken.current;
@@ -306,11 +377,18 @@ export default function LandingPage() {
       const result = await response.json() as BankResult & { error?: string };
       if (bankToken.current !== token) return;
       if (result.snapshot) acceptSnapshot(result.snapshot);
+      if (response.status === 409) await refreshBank();
       if (!response.ok || !result.ok) throw new Error(result.error || result.message || 'That action could not complete.');
       if (agoraData?.agentUid) {
         try {
           const { AgoraVoiceAI, ChatMessageType, ChatMessagePriority } = await import('agora-agent-client-toolkit');
-          await AgoraVoiceAI.getInstance().sendText(agoraData.agentUid, { messageType: ChatMessageType.TEXT, priority: ChatMessagePriority.APPEND, responseInterruptable: true, text: 'A screen action completed. Call get_session_state before responding so you use the current server-confirmed state.' });
+          const event = tool === 'confirm_bank_action' ? `Review ${result.code}` : `Screen action ${result.code}`;
+          await AgoraVoiceAI.getInstance().sendText(agoraData.agentUid, {
+            messageType: ChatMessageType.TEXT,
+            priority: ChatMessagePriority.APPEND,
+            responseInterruptable: true,
+            text: `Screen notification. ${event} (revision ${result.snapshot.revision}). Call get_session_state and acknowledge the latest result.`,
+          });
         } catch { setBankError('The screen action completed, but the assistant could not be notified. Tell it to check your current demo state.'); }
       }
     } catch (err) { if (bankToken.current === token) setBankError(err instanceof Error ? err.message : 'Could not complete that action.'); }

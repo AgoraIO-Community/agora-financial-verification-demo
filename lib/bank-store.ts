@@ -1,6 +1,9 @@
 import { SCENARIO_KNOWLEDGE, BANK_FIXTURES, fixtureTransactions, type BankFixture } from './scenario-knowledge';
 import { randomBytes, randomUUID, createHash, randomInt } from 'node:crypto';
 import { type BankActionKind, type BankResult, type BankScenario, type BankSnapshot } from './bank-types';
+import { BankError, insertSession, loadSession, nextFixture, replaceSession } from './bank-storage';
+export { BankError } from './bank-storage';
+
 type Entry = {
     snapshot: BankSnapshot;
     fixture: BankFixture;
@@ -10,31 +13,15 @@ type Entry = {
     agentId?: string;
     stoppedAgentId?: string;
     starting?: boolean;
-    toolToken?: string;
-    completed: Map<string, {
-        input: string;
-        result: BankResult;
-    }>;
+    toolDigest?: string;
+    completed: Record<string, string>;
+    lastDecision?: { kind: BankActionKind; decision: 'confirm' | 'decline'; revision: number };
 };
-const globalStore = globalThis as typeof globalThis & {
-    financialBank?: Map<string, Entry>; financialFixtureIndex?: number;
-};
-const entries = globalStore.financialBank ??= new Map<string, Entry>();
 const TTL = 30 * 60000;
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
-export class BankError extends Error {
-    constructor(public status: number, public code: string, message: string) { super(message); }
-}
-function cleanup() { for (const [key, entry] of entries)
-    if (entry.snapshot.expiresAt <= Date.now())
-        entries.delete(key); }
-export function createBankSession(scenario: BankScenario, fixtureIndex?: number) {
-    cleanup();
-    if (entries.size >= 1000)
-        throw new BankError(503, 'capacity', 'The demo is busy. Please try again shortly.');
-    // Rotate curated scenarios from a random starting point so consecutive demos differ.
-    const index = fixtureIndex ?? (globalStore.financialFixtureIndex ?? randomInt(BANK_FIXTURES.length));
-    if (fixtureIndex === undefined) globalStore.financialFixtureIndex = (index + 1) % BANK_FIXTURES.length;
+
+export async function createBankSession(scenario: BankScenario, fixtureIndex?: number) {
+    const index = fixtureIndex ?? await nextFixture(BANK_FIXTURES.length);
     const fixture = BANK_FIXTURES[index];
     if (!fixture) throw new BankError(400, 'invalid_fixture', 'Unknown fixture.');
     const createdAt = Date.now();
@@ -42,52 +29,149 @@ export function createBankSession(scenario: BankScenario, fixtureIndex?: number)
     const snapshot: BankSnapshot = { sessionId: randomUUID(), demoCustomer: { ...fixture.customer }, fixtureLabel: fixture.label, scenario, revision: 0, expiresAt: Date.now() + TTL,
         verification: { status: 'unverified', attemptsRemaining: 3 }, card: null, transactions: [], selectedTransactionId: null,
         travelNotice: null, case: null, handoff: null, pendingReview: null };
-    entries.set(digest(token), { snapshot, fixture, createdAt, completed: new Map() });
-    return { sessionToken: token, snapshot: structuredClone(snapshot) };
+    const entry: Entry = { snapshot, fixture, createdAt, completed: {} };
+    await insertSession(digest(token), JSON.stringify(entry), snapshot.expiresAt);
+    return { sessionToken: token, snapshot };
 }
-export function bankEntry(token: string, voice = false): Entry {
-    cleanup();
-    const entry = voice ? [...entries.values()].find(item => item.toolToken && digest(item.toolToken) === digest(token)) : entries.get(digest(token));
-    if (!entry)
-        throw new BankError(401, 'session_expired', 'This demo session has expired. Start a new session.');
-    return entry;
+
+function expired(): never {
+    throw new BankError(401, 'session_expired', 'This demo session has expired. Start a new session.');
 }
-export function readBankSnapshot(token: string) { return structuredClone(bankEntry(token).snapshot); }
-export function revokeBankSession(token: string) { const e = bankEntry(token); if (e.agentId || e.starting)
-    throw new BankError(409, 'call_active', 'End the voice call before resetting the demo.'); entries.delete(digest(token)); }
-export function allocateBankIdentity(token: string, channel: string) {
-    const entry = bankEntry(token);
-    if (!entry.channel) { entry.channel = channel; entry.requester = String(randomInt(1000, 10_000_000)); }
-    return { channel: entry.channel, uid: entry.requester! };
+
+// Only synchronous state transitions may run here. A concurrent write retries
+// against fresh state, so publish events and invoke Agora after this returns.
+async function transact<T>(token: string, apply: (entry: Entry) => T, voice = false, revoke = false): Promise<T> {
+    if (!token || typeof token !== 'string') expired();
+    const key = voice ? token.split('.')[0] : digest(token);
+    if (!/^[a-f0-9]{64}$/.test(key)) expired();
+    for (let attempt = 0; attempt < 12; attempt++) {
+        const json = await loadSession(key);
+        if (!json) expired();
+        const entry: Entry = JSON.parse(json);
+        if (entry.snapshot.expiresAt <= Date.now() || (voice && entry.toolDigest !== digest(token))) expired();
+        const review = entry.snapshot.pendingReview;
+        if (review && review.expiresAt <= Date.now()) {
+            entry.snapshot.pendingReview = null;
+            entry.snapshot.revision++;
+        }
+        const value = apply(entry);
+        const next = revoke ? null : JSON.stringify(entry);
+        if (next === json || await replaceSession(key, json, next)) return value;
+    }
+    throw new BankError(409, 'session_busy', 'The session changed. Please try again.');
 }
+
+export function readBankSnapshot(token: string) {
+    return transact(token, entry => entry.snapshot);
+}
+
+export function revokeBankSession(token: string) {
+    return transact(token, entry => {
+        if (entry.agentId || entry.starting)
+            throw new BankError(409, 'call_active', 'End the voice call before resetting the demo.');
+    }, false, true);
+}
+
+export function allocateBankIdentity(token: string, channel: string, requester?: string) {
+    return transact(token, entry => {
+        if (!entry.channel) {
+            entry.channel = channel;
+            entry.requester = requester ?? String(randomInt(1000, 10_000_000));
+        }
+        return { channel: entry.channel, uid: entry.requester! };
+    });
+}
+
 export function bindBankSession(token: string, channel: string, requester: string) {
-    const entry = bankEntry(token);
-    if (!entry.channel || entry.channel !== channel || entry.requester !== requester)
-        throw new BankError(409, 'session_bound', 'Start a fresh demo for a different call.');
-    if (entry.toolToken || entry.starting || entry.agentId || entry.stoppedAgentId)
-        throw new BankError(409, 'call_started', 'This demo already has a voice call. Start a new session.');
-    entry.starting = true;
-    entry.channel = channel;
-    entry.requester = requester;
-    entry.toolToken = randomBytes(32).toString('base64url');
-    return entry.toolToken;
+    return transact(token, entry => {
+        if (!entry.channel || entry.channel !== channel || entry.requester !== requester)
+            throw new BankError(409, 'session_bound', 'Start a fresh demo for a different call.');
+        if (entry.toolDigest || entry.starting || entry.agentId || entry.stoppedAgentId)
+            throw new BankError(409, 'call_started', 'This demo already has a voice call. Start a new session.');
+        const capability = digest(token) + '.' + randomBytes(32).toString('base64url');
+        entry.starting = true;
+        entry.toolDigest = digest(capability);
+        return capability;
+    });
 }
-export function setBankAgent(token: string, agentId: string) { const e = bankEntry(token); e.agentId = agentId; e.starting = false; }
-export function markBankStopped(token: string) { const e = bankEntry(token); e.stoppedAgentId = e.agentId; delete e.agentId; delete e.toolToken; e.starting = false; }
-export function markBankStartUncertain(token: string) { const e = bankEntry(token); delete e.toolToken; }
+
+export function setBankAgent(token: string, agentId: string) {
+    return transact(token, entry => {
+        entry.agentId = agentId;
+        entry.starting = false;
+    });
+}
+
+export function beginBankStop(token: string, agentId: string) {
+    return transact(token, entry => {
+        if (entry.stoppedAgentId === agentId) return false;
+        if (entry.agentId !== agentId) throw new BankError(403, 'agent_mismatch', 'This voice call belongs to a different session.');
+        delete entry.toolDigest;
+        return true;
+    });
+}
+
+export function markBankStopped(token: string) {
+    return transact(token, entry => {
+        if (entry.agentId) entry.stoppedAgentId = entry.agentId;
+        delete entry.agentId;
+        delete entry.toolDigest;
+        entry.starting = false;
+    });
+}
+
+export function markBankStartUncertain(token: string) {
+    return transact(token, entry => { delete entry.toolDigest; });
+}
+
 function str(args: Record<string, unknown>, key: string, max = 240) {
     const v = args[key];
     if (typeof v !== 'string' || !v.trim() || v.trim().length > max || /^\{\{/.test(v))
         throw new BankError(400, 'invalid_input', `Provide a valid ${key}.`);
     return v.trim();
 }
-export function executeBankTool(token: string, tool: string, args: Record<string, unknown>, voice = false): BankResult {
-    const entry = bankEntry(token, voice);
+export function executeBankTool(token: string, tool: string, args: Record<string, unknown>, voice = false) {
+    return transact(token, entry => execute(entry, tool, args), voice);
+}
+
+export function bankChannel(token: string, voice: boolean) {
+    return transact(token, entry => entry.channel, voice);
+}
+
+const completedActions: Record<BankActionKind, string> = {
+    lock_card: 'The demo card is locked.',
+    lock_card_and_open_case: 'The demo card is locked and the case is open.',
+    set_travel_notice: 'The travel notice is saved.',
+    request_specialist_handoff: 'The simulated specialist request is recorded.',
+};
+
+function describeReview({ snapshot, lastDecision }: Entry): {
+    status: BankResult['reviewStatus']; kind?: BankActionKind; message: string;
+} {
+    if (snapshot.pendingReview) {
+        return { status: 'pending', kind: snapshot.pendingReview.kind, message: snapshot.pendingReview.summary };
+    }
+    if (lastDecision?.revision === snapshot.revision) {
+        const { kind, decision } = lastDecision;
+        if (decision === 'decline') {
+            return { status: 'declined', kind, message: 'The customer declined this action. The review is closed.' };
+        }
+        return { status: 'completed', kind, message: completedActions[kind] + ' The customer has already confirmed.' };
+    }
+    return { status: 'none', message: 'Current server-confirmed demo state.' };
+}
+
+function execute(entry: Entry, tool: string, args: Record<string, unknown>): BankResult {
     const s = entry.snapshot;
     const result = (code: string, message: string, ok = true): BankResult => ({ ok, code, message, snapshot: structuredClone(s) });
-    const changed = () => { s.revision++; };
-    if (tool === 'get_session_state')
-        return result('state', 'Current server-confirmed demo state.');
+    const changed = () => {
+        s.pendingReview = null;
+        s.revision++;
+    };
+    if (tool === 'get_session_state') {
+        const { status, kind, message } = describeReview(entry);
+        return { ...result('state', message), reviewStatus: status, actionKind: kind };
+    }
     if (tool === 'verify_demo_customer') {
         if (s.verification.status === 'locked-out')
             return result('locked_out', 'Three checks failed. Start a new demo session.', false);
@@ -121,7 +205,7 @@ export function executeBankTool(token: string, tool: string, args: Record<string
             changed();
         }
         if (tool === 'get_recent_transactions' && s.selectedTransactionId !== null) {
-            s.selectedTransactionId = null; s.pendingReview = null; changed();
+            s.selectedTransactionId = null; changed();
         }
         if (tool === 'get_flagged_transaction' && s.selectedTransactionId !== 'txn-flagged') {
             s.selectedTransactionId = 'txn-flagged';
@@ -135,7 +219,6 @@ export function executeBankTool(token: string, tool: string, args: Record<string
             throw new BankError(400, 'transaction_required', 'Retrieve transactions before selecting one.');
         if (s.selectedTransactionId !== id) {
             s.selectedTransactionId = id;
-            s.pendingReview = null;
             changed();
         }
         return result('selected', 'Selected the server-confirmed purchase.');
@@ -149,21 +232,21 @@ export function executeBankTool(token: string, tool: string, args: Record<string
             throw new BankError(400, 'invalid_input', 'recognized must be a boolean.');
         transaction.response = args.recognized ? 'recognized' : 'unrecognized';
         s.selectedTransactionId = id;
-        s.pendingReview = null;
         changed();
         return result('response_recorded', args.recognized ? 'Recorded as recognized. Existing card locks or cases are unchanged.' : 'Recorded as unrecognized. Offer a card lock and case; request confirmation before executing.');
     }
     if (tool === 'confirm_bank_action') {
         const reviewId = str(args, 'reviewId');
         const decision = str(args, 'decision');
-        if (!['confirm', 'decline'].includes(decision))
+        if (decision !== 'confirm' && decision !== 'decline')
             throw new BankError(400, 'invalid_input', 'Choose confirm or decline.');
-        const input = JSON.stringify({ reviewId, decision });
-        const prior = entry.completed.get(reviewId);
-        if (prior) {
-            if (prior.input !== input)
+        const completed = () => decision === 'confirm'
+            ? result('completed', 'The simulated action is complete. Refer to the returned record; no real bank or staff was contacted.')
+            : result('declined', 'Declined. No account action was taken.');
+        if (Object.hasOwn(entry.completed, reviewId)) {
+            if (entry.completed[reviewId] !== decision)
                 throw new BankError(409, 'decision_conflict', 'This review was already completed with another decision.');
-            return { ...prior.result, snapshot: structuredClone(s) };
+            return completed();
         }
         const review = s.pendingReview;
         if (!review || review.id !== reviewId || review.expiresAt <= Date.now() || review.revision !== s.revision)
@@ -183,11 +266,10 @@ export function executeBankTool(token: string, tool: string, args: Record<string
             if (review.kind === 'request_specialist_handoff')
                 s.handoff = { reference: 'HELP-' + randomUUID().slice(0, 8).toUpperCase(), queue: 'Card specialist', reason: review.args.reason, summary: review.args.summary };
         }
-        s.pendingReview = null;
         changed();
-        const completed = result(decision === 'confirm' ? 'completed' : 'declined', decision === 'confirm' ? 'The simulated action is complete. Refer to the returned record; no real bank or staff was contacted.' : 'Declined. No account action was taken.');
-        entry.completed.set(reviewId, { input, result: completed });
-        return completed;
+        entry.lastDecision = { kind: review.kind, decision, revision: s.revision };
+        entry.completed[reviewId] = decision;
+        return completed();
     }
     if (!['lock_card', 'lock_card_and_open_case', 'set_travel_notice', 'request_specialist_handoff'].includes(tool))
         throw new BankError(404, 'unknown_tool', 'Unknown bank tool.');

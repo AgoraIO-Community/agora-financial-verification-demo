@@ -1,8 +1,10 @@
 import type { LlmTool } from 'agora-agents';
 export function getAgentToolServerUrl() {
-    const value = process.env.AGENT_TOOL_SERVER_URL?.trim();
+    const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+    const value = process.env.AGENT_TOOL_SERVER_URL?.trim()
+        || (productionHost && process.env.VERCEL_ENV === 'production' ? 'https://' + productionHost : '');
     if (!value)
-        throw new Error('Set AGENT_TOOL_SERVER_URL to the public HTTPS origin of this app (use a tunnel locally).');
+        throw new Error('Run pnpm dev:voice locally or set AGENT_TOOL_SERVER_URL to this app’s public HTTPS origin.');
     const url = URL.parse(value);
     if (!url || url.protocol !== 'https:' || url.username || url.password || url.href !== url.origin + '/')
         throw new Error('AGENT_TOOL_SERVER_URL must be an HTTPS origin without a path, query or credentials.');
@@ -17,7 +19,7 @@ export function getScenarioTools(baseUrl?: string, token?: string): LlmTool[] {
         server: { method: 'POST', url: new URL('/api/bank/tools', baseUrl).href, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: { tool: name, ...Object.fromEntries(Object.keys(properties).map(key => [key, '{{args.' + key + '}}'])) } },
     });
     return [
-        tool('get_session_state', 'Read authoritative session state after a screen action or when uncertain. Never infer an account action from conversation text.'),
+        tool('get_session_state', 'Read the latest server state after screen actions or when uncertain. Only reviewStatus pending needs confirmation. Acknowledge completed or declined decisions once.'),
         tool('verify_demo_customer', 'Check the fictional fixture, never decide verification yourself. A failed valid check consumes one of three attempts.', { name: text('Fictional full name'), dateOfBirth: text('Fictional birth date YYYY-MM-DD'), cardLastFour: text('Four demo digits') }),
         tool('get_card_summary', 'Read the verified fictional card status.'),
         tool('get_recent_transactions', 'Retrieve fictional recent transactions after verification.'),

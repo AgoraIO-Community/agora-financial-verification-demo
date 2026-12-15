@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-A voice-driven fictional banking workspace built with Agora, Next.js and server-side tools. The screen changes with the task: verification, transaction details, action review, then a card status or case receipt. The agent receives tool results and the browser receives authoritative RTM updates.
+A voice-driven fictional banking workspace built with Agora, Next.js and server-side tools. The screen changes with the task: verification, transaction details, action review, then a card status or case receipt. The agent receives tool results and the browser displays the latest server state.
 
 ## What you can try
 
@@ -15,28 +15,23 @@ All records and banking actions are fictional. No real card, bank, dispute, mone
 
 ## Run locally
 
-Use Node.js 24 and pnpm 9.15.9.
+Use Node.js 24, pnpm 9.15.9 and an Agora project with Conversational AI and RTM enabled. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) once (`brew install cloudflared` on macOS) for local tool callbacks.
 
 ```bash
-cp env.local.example .env.local
 pnpm install --frozen-lockfile
-pnpm run doctor
-pnpm dev
+cp env.local.example .env.local
 ```
 
-Fill `.env.local` before starting a voice session:
+Fill in `NEXT_PUBLIC_AGORA_APP_ID` and `NEXT_AGORA_APP_CERTIFICATE` in `.env.local`. Keep the certificate and all other secrets server-side.
 
-| Variable | Purpose |
-| --- | --- |
-| `NEXT_PUBLIC_AGORA_APP_ID` | Agora project App ID; public and needed at build/runtime. |
-| `NEXT_AGORA_APP_CERTIFICATE` | Server-side token signing and agent credentials. |
-| `AGENT_TOOL_SERVER_URL` | Public HTTPS origin of this app, reachable by Agora tool callbacks. |
-| `AGORA_CUSTOMER_ID` | Server-side Agora REST Customer ID for RTM publishing. |
-| `AGORA_CUSTOMER_SECRET` | Matching REST Customer Secret; not the App Certificate. |
+```bash
+pnpm run doctor
+pnpm dev:voice
+```
 
-Enable Conversational AI and RTM for your Agora project. For local callbacks, run `ngrok http 3000`, put its HTTPS origin in `AGENT_TOOL_SERVER_URL` and restart the app. Use an origin without a path, query or credentials. Start/stop and tools share this Next.js server. Never put server credentials in `NEXT_PUBLIC_*` variables.
+Open the local URL printed by Next.js. The command starts a temporary Cloudflare Quick Tunnel that forwards authenticated `POST /api/bank/tools` requests to the local server. Stop it with Ctrl+C. With your own public HTTPS origin, set `AGENT_TOOL_SERVER_URL` without a path or query and run `pnpm dev` directly.
 
-Doctor warns when full voice/tool/RTM settings are missing; resolve those warnings before a voice test. The public tool URL and REST credentials are required for starting the complete demo.
+After a voice tool runs, a session-scoped event stream prompts the browser to fetch the latest snapshot. For direct RTM snapshot delivery, set both `AGORA_CUSTOMER_ID` and `AGORA_CUSTOMER_SECRET` to your Agora REST credentials. Reconnects and voice turn transitions also refresh state.
 
 ## Try the demo
 
@@ -49,7 +44,7 @@ The published profile is a test fixture, not secure customer authentication. Do 
 1. Next.js creates a scoped, expiring demo session and starts the Agora voice agent with HTTP tool contracts.
 2. Tools read or update server-owned fictional bank state after verification and business-rule checks.
 3. Proposed mutations create a review. A later confirmation executes the exact current review with duplicate-request protection.
-4. The structured result returns to the model. The same state reaches the browser through RTM, driving the dynamic banking views.
+4. The structured result returns to the model. The browser updates the banking views through a server event or RTM push.
 5. Clicks use the same business service and notify the agent to read current state. Transcript text never triggers account mutations.
 
 See [architecture](ARCHITECTURE.md), the [eight-step recipe](RECIPE.md), the [build plan](docs/CARD-SUPPORT-BUILD-PLAN.md) and [validation/open decisions](docs/IMPLEMENTATION-REVIEW.md).
@@ -62,7 +57,9 @@ See [architecture](ARCHITECTURE.md), the [eight-step recipe](RECIPE.md), the [bu
 
 ## Storage and hosting
 
-No banking API, Redis or database is required. State lives in **one Node process**, expires, and is lost on restart. Use a single-instance server for this version. Multi-instance or serverless deployments need a shared state adapter before deployment; an unchanged Vercel deployment is not equivalent to the local single-process demo. Browser localStorage is not the banking source of truth.
+Local sessions use process memory and reset on restart. For Vercel or multiple instances, set server-side `REDIS_URL` to a shared Redis 6.2+ primary (use `rediss://` for TLS). Session records expire after 30 minutes. All instances serving the same deployment must use the same store.
+
+On Vercel, enable system environment variables. Production defaults to the project's production domain (`VERCEL_PROJECT_PRODUCTION_URL`). Set `AGENT_TOOL_SERVER_URL` to override it or to use a publicly reachable preview. Agora must be able to POST to the tool endpoint without a Vercel sign-in.
 
 ## Verify and extend
 

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { allocateBankIdentity, bankEntry, BankError } from '@/lib/bank-store';
+import { allocateBankIdentity, BankError } from '@/lib/bank-store';
 import { bankError, bankResponse } from '@/lib/bank-http';
 import { channelCode } from '@/lib/cli-channel-code.mjs';
 import { readFile } from 'node:fs/promises';
@@ -30,11 +30,10 @@ export async function GET(request: NextRequest) {
 
   try {
     const bankToken = request.headers.get('x-demo-session') ?? '';
-    bankEntry(bankToken);
     if (request.nextUrl.searchParams.has('uid') || request.nextUrl.searchParams.has('channel')) {
       throw new BankError(400, 'identity_override', 'UID and channel are allocated by the demo session; omit query overrides.');
     }
-    const identity = allocateBankIdentity(bankToken, await generateChannelName());
+    const identity = await allocateBankIdentity(bankToken, await generateChannelName());
     const uid = identity.uid;
     const channelName = identity.channel;
     // console.log('Building RTC+RTM token: uid =', uid, 'channel =', channelName);

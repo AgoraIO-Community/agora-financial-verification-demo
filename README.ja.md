@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-Agora、Next.js、サーバー側ツールによる架空の銀行音声デモです。本人確認、取引詳細、操作確認、カード状態やケースの控えへと画面が切り替わります。ツール結果はモデルに返り、RTM がサーバーの状態をブラウザーへ配信します。
+Agora、Next.js、サーバー側ツールによる架空の銀行音声デモです。本人確認、取引詳細、操作確認、カード状態やケースの控えへと画面が切り替わります。ツール結果はモデルに返り、サーバーの状態を画面に反映します。
 
 ## 機能
 
@@ -19,19 +19,22 @@ Node.js 24 と pnpm 9.15.9 を使用します。
 ```bash
 cp env.local.example .env.local
 pnpm install --frozen-lockfile
-pnpm run doctor
-pnpm dev
 ```
 
-`.env.local` に `NEXT_PUBLIC_AGORA_APP_ID`、サーバー専用の `NEXT_AGORA_APP_CERTIFICATE`、`AGENT_TOOL_SERVER_URL`、`AGORA_CUSTOMER_ID`、`AGORA_CUSTOMER_SECRET` を設定します。後ろの二つは RTM 配信用の Agora REST 認証情報で、App Certificate とは別です。Conversational AI と RTM を有効にしてください。
+Agora で Conversational AI と RTM を有効にし、cloudflared をインストールします（macOS は `brew install cloudflared`）。設定ファイルをコピーしたら、`.env.local` に `NEXT_PUBLIC_AGORA_APP_ID` とサーバー専用の `NEXT_AGORA_APP_CERTIFICATE` を設定します。
 
-ローカルでは `ngrok http 3000` を実行し、パスを含まない HTTPS オリジンをツール URL に指定します。変更後は再起動してください。音声フロー全体には全設定が必要です。doctor の警告を解消し、秘密情報を公開しないでください。
+`pnpm dev:voice` は一時的な Cloudflare トンネルを開き、認証ヘッダー付きの `POST /api/bank/tools` だけを転送します。Ctrl+C で終了します。公開 HTTPS オリジンがある場合は `AGENT_TOOL_SERVER_URL` を設定して `pnpm dev` を実行できます。音声ツールの実行後にセッション専用のイベントストリームで通知を受け、最新の状態を取得します。再接続時や発話の切り替わりにも更新します。即時 RTM 配信には `AGORA_CUSTOMER_ID` と `AGORA_CUSTOMER_SECRET` を両方設定します。
+
+```bash
+pnpm run doctor
+pnpm dev:voice
+```
 
 現在のセッションに表示される架空の名前、生年月日、カード末尾だけを使用します。新しいセッションでは別のプロフィールと取引履歴を選び、会話中のデータは一貫して保持します。操作内容を確認してから承認または拒否します。実際の個人情報や銀行パスワードを入力しないでください。
 
 ## 状態と検証
 
-銀行 API、Redis、データベースは不要です。状態は単一の Node プロセスに保持され、期限切れや再起動で失われます。複数インスタンスやサーバーレス環境には共有状態ストアが必要で、変更なしの Vercel 配置はローカルと同等ではありません。
+ローカルのセッションはメモリに保持し、再起動すると消えます。Vercel や複数インスタンスではサーバー側の `REDIS_URL` で同じ Redis 6.2 以降のプライマリに接続します。セッションの有効期間は 30 分です。Vercel のシステム環境変数を有効にすると、本番では `VERCEL_PROJECT_PRODUCTION_URL` を使用します。プレビューには Agora が到達できる `AGENT_TOOL_SERVER_URL` を指定します。
 
 `pnpm run verify` を実行します。オフライン検証やビルド成功だけでは音声や RTM の動作は証明できません。音声からツール、結果、応答、UI 更新まで別途確認してください。
 

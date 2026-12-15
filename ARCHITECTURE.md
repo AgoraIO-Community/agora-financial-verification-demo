@@ -4,7 +4,7 @@ The existing Agora RTC media and RTM transcript lifecycle remain in place. Next.
 
 ## State and tools
 
-`lib/bank-store.ts` owns fictional bank state in a process-global, expiring session store. `lib/bank-types.ts` defines the snapshot and review contracts. Every account operation checks verification and session scope. Unverified snapshots omit card and transaction details. Tool results carry the authoritative snapshot and revision.
+`lib/bank-store.ts` owns fictional bank state using [expiring session storage](lib/bank-storage.ts). `lib/bank-types.ts` defines the snapshot and review contracts. Every account operation checks verification and session scope. Unverified snapshots omit card and transaction details. Tool results carry the authoritative snapshot and revision.
 
 `POST /api/bank/session` starts a demo session. `DELETE /api/bank/session` resets it. `GET /api/bank/state` supports initial/reconnect recovery. `POST /api/bank/actions` handles browser actions with `x-demo-session`; `POST /api/bank/tools` handles agent tools with a separate bearer capability. Read the handlers for exact validation and lifecycle behavior.
 
@@ -12,12 +12,14 @@ Preparing a card action creates a review tied to its arguments, state revision a
 
 ## Agent and UI agreement
 
-The tool response informs the model; RTM publishes state to the scoped browser session. Dynamic views render verification, transactions, pending review and outcome. A browser action uses the same business service and signals the agent to read current state. It does not force the agent to speak a scripted success message. Transcript parsing never performs banking actions.
+After screen actions the agent calls `get_session_state`. The server returns the current review status and action kind. A completed or declined decision is associated with its revision so later changes supersede it.
 
-Revisions prevent older UI events from overwriting newer state. A snapshot fetch on reconnect is recovery, not continuous polling. Missing RTM configuration is an explicit setup error for a complete voice session.
+With REST credentials, the server publishes snapshots over RTM. Otherwise the browser requests `GET /api/bank/state` with `Accept: text/event-stream` and the session header. The server uses local events or Redis Pub/Sub to signal changes. The initial signal after subscribing also covers missed events on reconnect. Signals carry no banking data. The browser reads the current snapshot through the authenticated JSON route. Closing the call releases the stream and Redis subscription.
+
+Revisions prevent older UI events from overwriting newer state. The UI also refreshes at voice turn transitions, on reconnect, review expiry and action conflicts. Transcript text never triggers banking operations.
 
 ## Deployment boundary
 
-This version has no default Redis or persistent database. It requires a single Node process for shared session state across routes. Process restart or expiration invalidates the session. It is not ready for multi-instance serverless hosting without adapting the state store. Real bank integrations also need real authentication and authorization; the published fixture and spoken confirmations are demonstration behavior only.
+The default single-process memory store resets on restart. Vercel requires `REDIS_URL`. Redis stores one JSON record per session with a fixed 30-minute expiry. Browser capabilities address a record by digest. Tool capabilities include that key plus independent randomness and must match the stored digest. A Lua compare-and-set retries concurrent state transitions. All Agora calls and RTM publishing run outside retries. Real bank integrations also need real authentication and authorization; the published fixture and spoken confirmations are demonstration behavior only.
 
 No live phone dialing is implemented. The fraud-alert entry point demonstrates the conversation in the browser.

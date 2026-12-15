@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
         if (typeof body.tool !== 'string' || !body.args || typeof body.args !== 'object' || Array.isArray(body.args))
             throw new BankError(400, 'invalid_request', 'Provide tool and args.');
         const token = request.headers.get('x-demo-session') ?? '';
-        const result = executeBankTool(token, body.tool, body.args as Record<string, unknown>);
+        const result = await executeBankTool(token, body.tool, body.args as Record<string, unknown>);
         const uiNotified = await publishBankState(token, result.snapshot);
         return bankResponse({ ...result, uiNotified });
     }

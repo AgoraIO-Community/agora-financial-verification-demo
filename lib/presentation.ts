@@ -39,8 +39,9 @@ export const presentation: ScenarioPresentation = {
     }
   ],
   "developer": {
-    "runCommand": "pnpm install --frozen-lockfile\npnpm run doctor\npnpm run dev",
-    "assistantPrompt": "Help me run the local Bank Card Support Assistant demo from this repository. Read README.md and RECIPE.md. Use Node.js 24 and pnpm 9.15.9. Help me configure my own Agora project in .env.local, keeping the App Certificate server-side. Run the documented local verification. For the voice check, try this request and then correct one detail: I would like to practice reporting an unfamiliar card charge. Report which checks ran.",
+    "runCommand": "pnpm install --frozen-lockfile\npnpm run doctor\npnpm dev:voice",
+    "configurationNote": "Enable Conversational AI and RTM. Install cloudflared (brew install cloudflared on macOS). The voice command opens a temporary tunnel for tool callbacks only. To use your own HTTPS origin, set AGENT_TOOL_SERVER_URL instead.",
+    "assistantPrompt": "Help me run the local Bank Card Support Assistant demo from this repository. Read README.md and RECIPE.md. Use Node.js 24 and pnpm 9.15.9. Help me configure my own Agora project in .env.local, keeping the App Certificate server-side. Enable Conversational AI and RTM. Run the documented local verification. Use pnpm dev:voice with cloudflared for a temporary tool-only tunnel or my configured HTTPS callback origin. For the voice check, try this request and then correct one detail: I would like to practice reporting an unfamiliar card charge. Report which checks ran.",
     "docsUrl": "https://docs.agora.io/en/ai/build/build-server-client",
     "sdkUrl": "https://github.com/AgoraIO/agora-agents-ts",
     "consoleUrl": "https://console.agora.io/",

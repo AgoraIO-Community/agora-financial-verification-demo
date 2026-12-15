@@ -39,11 +39,14 @@ for (const key of ['NEXT_PUBLIC_AGORA_APP_ID', 'NEXT_AGORA_APP_CERTIFICATE']) {
   }
 }
 
-const flowKeys = ['AGENT_TOOL_SERVER_URL', 'AGORA_CUSTOMER_ID', 'AGORA_CUSTOMER_SECRET'];
-const missing = flowKeys.filter((key) => !setting(key));
-if (missing.length) {
-  console.warn('Voice/tool/RTM setup incomplete: configure ' + missing.join(', ') + '. Offline checks can run; a full voice session cannot start yet.');
+if (Boolean(setting('AGORA_CUSTOMER_ID')) !== Boolean(setting('AGORA_CUSTOMER_SECRET'))) {
+  fail('Provide both optional REST credentials or leave both blank.');
 }
+const redis = setting('REDIS_URL');
+if (redis && !['redis:', 'rediss:'].includes(URL.parse(redis)?.protocol)) {
+  fail('Set REDIS_URL to a redis:// or rediss:// connection URL.');
+}
+if (setting('VERCEL') === '1' && !redis) fail('Set REDIS_URL in the Vercel project.');
 const toolOrigin = setting('AGENT_TOOL_SERVER_URL');
 if (toolOrigin) {
   const url = URL.parse(toolOrigin);
@@ -51,4 +54,5 @@ if (toolOrigin) {
     fail('AGENT_TOOL_SERVER_URL must be a public HTTPS origin without a path, query or credentials.');
   }
 }
-console.log('Local prerequisites passed. Bank state requires a single Node process; no Redis is configured.');
+console.log('Session storage: ' + (redis ? 'Redis' : 'single-process memory'));
+if (!toolOrigin) console.log('For local voice, install cloudflared and run pnpm dev:voice to expose the tool endpoint.');
