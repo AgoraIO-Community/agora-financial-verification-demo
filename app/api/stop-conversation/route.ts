@@ -1,8 +1,11 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { AgoraClient, Area } from 'agora-agents';
 import { ConvoAITokenBuilder } from 'agora-token';
 import { TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 import { StopConversationRequest } from '@/types/conversation';
+
+import { bankEntry, BankError, markBankStopped } from '@/lib/bank-store';
+import { bankError, sameOrigin } from '@/lib/bank-http';
 
 function isAgentAlreadyStoppingOrStopped(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -24,8 +27,9 @@ function isAgentAlreadyStoppingOrStopped(error: unknown): boolean {
   return false;
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
+    sameOrigin(request);
     const body: StopConversationRequest = await request.json();
     const { agent_id } = body;
 
@@ -35,6 +39,11 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    const bank = bankEntry(body.bankSessionToken ?? '');
+    if (bank.stoppedAgentId === agent_id) return NextResponse.json({ success: true, state: 'already-stopped' });
+    if (bank.agentId !== agent_id) throw new BankError(403, 'agent_mismatch', 'This voice call belongs to a different session.');
+    delete bank.toolToken;
 
     const appId = process.env.NEXT_PUBLIC_AGORA_APP_ID;
     const appCertificate = process.env.NEXT_AGORA_APP_CERTIFICATE;
@@ -59,14 +68,17 @@ export async function POST(request: Request) {
     } catch (error) {
       if (isAgentAlreadyStoppingOrStopped(error)) {
         // Treat stop as idempotent: agent is already exiting (or gone).
+        markBankStopped(body.bankSessionToken!);
         return NextResponse.json({ success: true, state: 'already-stopping' });
       }
       throw error;
     }
 
+    markBankStopped(body.bankSessionToken!);
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Error stopping conversation:', error);
+    if (error instanceof BankError) return bankError(error);
+    console.error('Error stopping conversation:', error instanceof Error ? error.message : 'Stop failed');
     return NextResponse.json(
       {
         error:

@@ -13,8 +13,10 @@ export function ConversationWorkspace({
   activity,
   scenario,
   inspection,
+  voice,
 }: {
   children: ReactNode;
+  voice?: ReactNode;
   activity: AgentSignalSnapshot;
   scenario: ScenarioPresentation;
   inspection: InspectionSnapshot;
@@ -36,6 +38,7 @@ export function ConversationWorkspace({
   return (
     <main
       id="main-content"
+      data-lifecycle={inspection.lifecycle}
       className={`demo-workspace ${ready ? 'demo-workspace-ready' : 'demo-workspace-session'}`}
     >
       <div className="demo-main-content">{children}</div>
@@ -63,6 +66,7 @@ export function ConversationWorkspace({
             {description ? <p>{description}</p> : null}
           </div>
         </section>
+        {voice}
       </aside>
     </main>
   );

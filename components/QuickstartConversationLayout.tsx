@@ -18,7 +18,7 @@ export function QuickstartConversationLayout({
     <section className="demo-session" aria-label="Voice conversation">
       <div className="demo-session-heading">
         <div>
-          <h2>Conversation</h2>
+          <h2>Your voice assistant</h2>
         </div>
         {statusPanel}
       </div>

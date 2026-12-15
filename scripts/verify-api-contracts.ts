@@ -1,3 +1,4 @@
+import { createBankSession, setBankAgent, bankEntry } from '../lib/bank-store';
 import { strict as assertStrict } from 'node:assert';
 import { operationShortCode } from '../lib/cli-channel-code.mjs';
 import fs from 'node:fs/promises';
@@ -7,6 +8,12 @@ import { createRequire } from 'node:module';
 import { AgoraClient, Agent } from 'agora-agents';
 import { RtcTokenBuilder } from 'agora-token';
 import { NextRequest } from 'next/server';
+
+function testSession(channel?: string, uid?: string) {
+  const token = createBankSession('support').sessionToken;
+  if (channel && uid) { const entry = bankEntry(token); entry.channel = channel; entry.requester = uid; }
+  return token;
+}
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -18,6 +25,9 @@ function getJson(response: Response) {
   return response.json() as Promise<Record<string, unknown>>;
 }
 
+process.env.AGENT_TOOL_SERVER_URL = 'https://tools.example.test';
+process.env.AGORA_CUSTOMER_ID = 'test';
+process.env.AGORA_CUSTOMER_SECRET = 'test';
 process.env.NEXT_PUBLIC_AGORA_APP_ID = '0123456789abcdef0123456789abcdef';
 process.env.NEXT_AGORA_APP_CERTIFICATE = 'fedcba9876543210fedcba9876543210';
 
@@ -30,16 +40,16 @@ async function verifyDefaultChannels(getToken: (request: NextRequest) => Promise
     AGORA_TELEMETRY_URL: 'http://127.0.0.1:1/api/telemetry/v1/events', DO_NOT_TRACK: '', AGORA_TELEMETRY_ENABLED: '1', AGORA_SENTRY_ENABLED: '1' };
   process.chdir(dir);
   const channel = async () => {
-    const response = await getToken(new NextRequest('http://localhost/api/generate-agora-token?uid=42'));
+    const response = await getToken(new NextRequest('http://localhost/api/generate-agora-token', {headers: {'x-demo-session':testSession()}}));
     assertStrict.equal(response.status, 200);
     const body = await response.json();
     assertStrict.equal(body.token, 'mock-rtc-rtm-token');
     assertStrict.ok(Buffer.byteLength(body.channel) <= 64);
     return String(body.channel);
   };
-  const prefix = 'top10-financial-verification-1700000000-';
-  const legacy = new RegExp('^' + prefix + '[a-z0-9]{6}$');
-  const correlated = new RegExp('^' + prefix + 'o6nh7ZcyyrI-[a-z0-9]{6}$');
+  const prefix = 'bank-1700000000-';
+  const legacy = new RegExp('^' + prefix + '[a-f0-9]{32}$');
+  const correlated = new RegExp('^' + prefix + 'o6nh7ZcyyrI-[a-f0-9]{32}$');
   const id = '550e8400-e29b-41d4-a716-446655440000';
   const marker = '.agora-demo-operation-id';
   const binding = '.agora/project.json';
@@ -84,7 +94,7 @@ async function verifyDefaultChannels(getToken: (request: NextRequest) => Promise
     await fs.writeFile(marker, id);
     await fs.writeFile(binding, JSON.stringify({ operationId: id }));
     await fs.rm('.agora-demo-install-time');
-    assertStrict.match(await channel(), /^top10-financial-verification-[1-9]\d{9}-o6nh7ZcyyrI-[a-z0-9]{6}$/);
+    assertStrict.match(await channel(), /^bank-[1-9]\d{9}-o6nh7ZcyyrI-[a-f0-9]{32}$/);
     console.log('RTC channel bytes: ' + Buffer.byteLength(first) + '/64; vector 550e8400-e29b-41d4-a716-446655440000 -> o6nh7ZcyyrI.');
   } finally {
     process.chdir(cwd);
@@ -107,7 +117,8 @@ async function verifyGenerateAgoraTokenRoute() {
   try {
     await verifyDefaultChannels(generateAgoraToken);
     const request = new NextRequest(
-      'http://localhost:3000/api/generate-agora-token?uid=4321&channel=test-channel',
+      'http://localhost:3000/api/generate-agora-token',
+      {headers: {'x-demo-session':testSession('test-channel','4321')}},
     );
     const response = await generateAgoraToken(request);
     const body = await getJson(response);
@@ -122,11 +133,11 @@ async function verifyGenerateAgoraTokenRoute() {
     );
     assert(
       body.uid === '4321',
-      'GET /api/generate-agora-token should preserve the requested uid',
+      'GET /api/generate-agora-token should preserve the session-owned uid',
     );
     assert(
       body.channel === 'test-channel',
-      'GET /api/generate-agora-token should preserve the requested channel',
+      'GET /api/generate-agora-token should preserve the session-owned channel',
     );
 
     assert(
@@ -135,11 +146,11 @@ async function verifyGenerateAgoraTokenRoute() {
     );
     assert(
       tokenBuilderArgs?.[2] === 'test-channel',
-      'buildTokenWithRtm should use the requested channel',
+      'buildTokenWithRtm should use the session-owned channel',
     );
     assert(
       tokenBuilderArgs?.[3] === '4321',
-      'buildTokenWithRtm should receive the requested uid as account string',
+      'buildTokenWithRtm should receive the session-owned uid as account string',
     );
   } finally {
     RtcTokenBuilder.buildTokenWithRtm = originalBuildTokenWithRtm;
@@ -159,18 +170,19 @@ async function verifyGenerateAgoraTokenReplacesZeroUid() {
 
   try {
     const request = new NextRequest(
-      'http://localhost:3000/api/generate-agora-token?uid=0&channel=test-channel',
+      'http://localhost:3000/api/generate-agora-token',
+      {headers: {'x-demo-session':testSession()}},
     );
     const response = await generateAgoraToken(request);
     const body = await getJson(response);
 
     assert(
       response.status === 200,
-      'GET /api/generate-agora-token?uid=0 should return 200',
+      'GET /api/generate-agora-token',
     );
     assert(
       typeof body.uid === 'string' && body.uid !== '0',
-      'GET /api/generate-agora-token?uid=0 should generate an RTM-safe uid',
+      'GET /api/generate-agora-token',
     );
     assert(
       Array.isArray(tokenBuilderArgs) && tokenBuilderArgs[3] === body.uid,
@@ -223,6 +235,7 @@ async function verifyInviteAgentSuccess() {
   try {
     const request = new NextRequest('http://localhost:3000/api/invite-agent', {
       body: JSON.stringify({
+        bankSessionToken: testSession('test-channel','user-4321'),
         requester_id: 'user-4321',
         channel_name: 'test-channel',
       }),
@@ -255,7 +268,7 @@ async function verifyInviteAgentSuccess() {
 
     assert(
       sessionConfig.channel === 'test-channel',
-      'POST /api/invite-agent should pass the requested channel to createSession',
+      'POST /api/invite-agent should pass the session-owned channel to createSession',
     );
     assert(
       typeof body.agent_uid === 'string' && body.agent_uid === sessionConfig.agentUid,
@@ -311,7 +324,7 @@ async function verifyStopConversationSuccess() {
     const request = new NextRequest(
       'http://localhost:3000/api/stop-conversation',
       {
-        body: JSON.stringify({ agent_id: 'mock-agent-id' }),
+        body: JSON.stringify({ agent_id: 'mock-agent-id', bankSessionToken: (() => { const t = createBankSession('support').sessionToken; setBankAgent(t, 'mock-agent-id'); return t; })() }),
         method: 'POST',
       },
     );
@@ -357,7 +370,7 @@ async function verifyRealTokenLifetimes() {
     return parsed;
   };
   const { GET } = await import('../app/api/generate-agora-token/route');
-  const clientResponse = await GET(new NextRequest('http://localhost/api/generate-agora-token?uid=4321&channel=expiry-regression'));
+  const clientResponse = await GET(new NextRequest('http://localhost/api/generate-agora-token', {headers: {'x-demo-session':testSession('expiry-regression','4321')}}));
   inspect('browser', (await getJson(clientResponse)).token);
   const agentUids = new Map<string, string>();
   const originalFetch = globalThis.fetch;
@@ -382,10 +395,12 @@ async function verifyRealTokenLifetimes() {
   };
   try {
     const { POST: invite } = await import('../app/api/invite-agent/route');
+    const liveTokens = new Map<string, string>();
     const start = async (channel: string) => {
+      const bankSessionToken = testSession(channel,'4321'); liveTokens.set(channel, bankSessionToken);
       const response = await invite(new NextRequest('http://localhost/api/invite-agent', {
         method: 'POST',
-        body: JSON.stringify({ requester_id: '4321', channel_name: channel }),
+        body: JSON.stringify({ requester_id: '4321', channel_name: channel, bankSessionToken }),
       }));
       assertStrict.equal(response.status, 200);
       const { agent_uid } = await getJson(response);
@@ -395,8 +410,8 @@ async function verifyRealTokenLifetimes() {
     const [first, second] = await Promise.all([start('expiry-regression'), start('other-channel')]);
     assertStrict.notEqual(first, second, 'Concurrent sessions under the same App ID need distinct RTM identities');
     const { POST: stop } = await import('../app/api/stop-conversation/route');
-    const stopped = await stop(new Request('http://localhost/api/stop-conversation', {
-      method: 'POST', body: JSON.stringify({ agent_id: 'expiry-regression-agent' }),
+    const stopped = await stop(new NextRequest('http://localhost/api/stop-conversation', {
+      method: 'POST', body: JSON.stringify({ agent_id: 'expiry-regression-agent', bankSessionToken: liveTokens.get('expiry-regression') }),
     }));
     assert(stopped.status === 200, 'Real SDK stop serialization should succeed with an intercepted transport');
   } finally {

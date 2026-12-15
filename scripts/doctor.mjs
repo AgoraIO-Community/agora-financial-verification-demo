@@ -28,11 +28,27 @@ if (!fs.existsSync(envPath)) {
 }
 
 const envContents = fs.readFileSync(envPath, 'utf8');
+const configured = Object.fromEntries(envContents.split(/\r?\n/).flatMap((line) => {
+  const match = /^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+  return match ? [[match[1], match[2].replace(/^(['"])(.*)\1$/, '$2')]] : [];
+}));
+const setting = (key) => (process.env[key] ?? configured[key] ?? '').trim();
 for (const key of ['NEXT_PUBLIC_AGORA_APP_ID', 'NEXT_AGORA_APP_CERTIFICATE']) {
-  const matcher = new RegExp(`^${key}=.+$`, 'm');
-  if (!matcher.test(envContents)) {
+  if (!setting(key)) {
     fail(`.env.local is missing a value for ${key}`);
   }
 }
 
-console.log('Doctor checks passed');
+const flowKeys = ['AGENT_TOOL_SERVER_URL', 'AGORA_CUSTOMER_ID', 'AGORA_CUSTOMER_SECRET'];
+const missing = flowKeys.filter((key) => !setting(key));
+if (missing.length) {
+  console.warn('Voice/tool/RTM setup incomplete: configure ' + missing.join(', ') + '. Offline checks can run; a full voice session cannot start yet.');
+}
+const toolOrigin = setting('AGENT_TOOL_SERVER_URL');
+if (toolOrigin) {
+  const url = URL.parse(toolOrigin);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.href !== url.origin + '/') {
+    fail('AGENT_TOOL_SERVER_URL must be a public HTTPS origin without a path, query or credentials.');
+  }
+}
+console.log('Local prerequisites passed. Bank state requires a single Node process; no Redis is configured.');

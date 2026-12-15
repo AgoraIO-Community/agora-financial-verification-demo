@@ -1,6 +1,9 @@
+import { randomBytes } from 'node:crypto';
+import { allocateBankIdentity, bankEntry, BankError } from '@/lib/bank-store';
+import { bankError, bankResponse } from '@/lib/bank-http';
 import { channelCode } from '@/lib/cli-channel-code.mjs';
 import { readFile } from 'node:fs/promises';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { RtcTokenBuilder, RtcRole } from 'agora-token';
 import { TOKEN_LIFETIME_SECONDS } from '@/lib/agora';
 
@@ -11,9 +14,9 @@ async function generateChannelName(): Promise<string> {
   const timestampSeconds = /^[1-9]\d{9}$/.test(installedAt) && Number(installedAt) <= now
     ? installedAt
     : now;
-  const random = Math.random().toString(36).substring(2, 8);
+  const random = randomBytes(16).toString('hex');
   const code = await channelCode();
-  return `top10-financial-verification-${timestampSeconds}-${code ? code + '-' : ''}${random}`;
+  return `bank-${timestampSeconds}-${code ? code + '-' : ''}${random}`;
 }
 
 export async function GET(request: NextRequest) {
@@ -22,21 +25,18 @@ export async function GET(request: NextRequest) {
   const APP_CERTIFICATE = process.env.NEXT_AGORA_APP_CERTIFICATE;
 
   if (!APP_ID || !APP_CERTIFICATE) {
-    return NextResponse.json(
-      { error: 'Agora credentials are not set' },
-      { status: 500 },
-    );
+    return bankResponse({ error: 'Agora credentials are not set' }, 500);
   }
 
-  const { searchParams } = new URL(request.url);
-  const uidStr = searchParams.get('uid');
-  const parsedUid = uidStr ? parseInt(uidStr, 10) : Number.NaN;
-  const uid = Number.isNaN(parsedUid) || parsedUid <= 0
-    ? Math.floor(Math.random() * 9_999_000) + 1000
-    : parsedUid;
-  const channelName = searchParams.get('channel') || await generateChannelName();
-
   try {
+    const bankToken = request.headers.get('x-demo-session') ?? '';
+    bankEntry(bankToken);
+    if (request.nextUrl.searchParams.has('uid') || request.nextUrl.searchParams.has('channel')) {
+      throw new BankError(400, 'identity_override', 'UID and channel are allocated by the demo session; omit query overrides.');
+    }
+    const identity = allocateBankIdentity(bankToken, await generateChannelName());
+    const uid = identity.uid;
+    const channelName = identity.channel;
     // console.log('Building RTC+RTM token: uid =', uid, 'channel =', channelName);
     const token = RtcTokenBuilder.buildTokenWithRtm(
       APP_ID,
@@ -49,19 +49,12 @@ export async function GET(request: NextRequest) {
     );
     // console.log('Token generated successfully (RTC + RTM)');
 
-    return NextResponse.json({
+    return bankResponse({
       token,
       uid: uid.toString(),
       channel: channelName,
     });
   } catch (error) {
-    console.error('Error generating Agora token:', error);
-    return NextResponse.json(
-      {
-        error: 'Failed to generate Agora token',
-        details: error instanceof Error ? error.message : String(error),
-      },
-      { status: 500 },
-    );
+    return bankError(error);
   }
 }

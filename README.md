@@ -1,175 +1,83 @@
-# Agora Financial Verification Assistant Demo
+# Agora Bank Card Support Assistant
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-Use public practice phrases to rehearse a card services conversation. This browser demo uses Agora Conversational AI and fictional reference material. Its output is a spoken draft for the current conversation.
+A voice-driven fictional banking workspace built with Agora, Next.js and server-side tools. The screen changes with the task: verification, transaction details, action review, then a card status or case receipt. The agent receives tool results and the browser receives authoritative RTM updates.
 
-**[Try the live demo →](https://agora-financial-verification-demo.vercel.app/?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_live_demo_v1)**
+## What you can try
 
-![Financial Verification Assistant recipe cover](docs/recipe-cover.webp)
+- **Card support:** verify a fictional profile, review unfamiliar charges, lock a lost card, save a travel notice or record a specialist handoff.
+- **Fraud alert:** let the agent lead a browser conversation about a flagged purchase, then recognize it or confirm a simulated freeze and case.
+- **Voice or clicks:** inspect transactions and review actions on screen while speaking. A compact visualizer and speaker-labeled captions keep the current turn visible.
+- **Failure paths:** failed verification, three-attempt lockout, declined or expired reviews, repeated confirmations and session reset.
 
-**[Explore more voice AI demos on Agora Recipes →](https://recipes.agora.io/topics/popular-use-cases?utm_source=github&utm_medium=referral&utm_campaign=recipes_top10&utm_content=readme_topics_v1#recipes)**
+All records and banking actions are fictional. No real card, bank, dispute, money transfer or specialist is involved. Fraud alert is a browser scenario; this version does not dial phones.
 
-[![Agora](https://img.shields.io/badge/Voice_AI-Agora-099DFD)](https://www.agora.io/en/products/conversational-ai-engine/)
-[![Next.js](https://img.shields.io/badge/Next.js-black?logo=nextdotjs&logoColor=white)](https://nextjs.org/docs)
-[![MIT License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+## Run locally
 
-[Features](#features) · [Tech stack](#tech-stack) · [Run locally](#run-locally) · [Deploy to Vercel](#deploy-to-vercel) · [How it works](#how-it-works) · [Customize](#customize) · [FAQ](#faq) · [More](#more)
-
-<a id="what-you-can-do"></a>
-<a id="features"></a>
-
-## Features
-
-- Rehearse successful or unsuccessful verification using a public practice phrase.
-- Discuss a fictional card charge or rehearse requesting a lock for a lost card.
-- Switch between the supported requests and hear a spoken recap.
-- **Feedback:** after a call, tell us how it went and what you want to build. If the demo is not your use case, choose **Don't see your use case?** under the start button. For a self-hosted demo, configure delivery in `lib/submit-feedback.ts` to collect responses.
-
-## Tech Stack
-
-- **Frontend:** Next.js, React, TypeScript.
-- **Voice AI:** Agora Conversational AI, Agents SDK, RTC and RTM.
-- **Models:** Deepgram STT, OpenAI LLM, MiniMax TTS.
-
-<a id="quick-start"></a>
-<a id="run-it"></a>
-<a id="try-it"></a>
-<a id="conversation"></a>
-
-## Getting Started
-
-### Create with npm
-
-Use Node.js 24 to create a complete editable project:
+Use Node.js 24 and pnpm 9.15.9.
 
 ```bash
-npx agora-financial-verification-demo@latest my-app
-cd my-app
-```
-
-Then follow the installation and configuration steps below. The destination must be new or empty; the creator does not install dependencies or configure credentials. `@latest` uses the latest published version, which may differ from this repository. Maintainers: see [npm releases and Vercel automation](https://github.com/AgoraIO-Community/agora-financial-verification-demo/blob/main/docs/npm-release.md).
-
-### Run Locally
-
-You need Node.js 24, pnpm 9.15.9, and an [Agora project](https://console.agora.io/) with Conversational AI enabled.
-
-**1. Install and configure**
-
-Clone or download this repository and open a terminal in its directory. If you used npm above, continue in the generated directory.
-
-```bash
+cp env.local.example .env.local
 pnpm install --frozen-lockfile
-
-if [ ! -f .env.local ]; then
-  cp env.local.example .env.local
-fi
+pnpm run doctor
+pnpm dev
 ```
 
-Create or select a project in [Agora Console](https://console.agora.io/). Open **Manage credentials** and copy its **App ID** and **Primary certificate** into `.env.local` ([instructions](https://docs.agora.io/en/introduction/console-setup)):
+Fill `.env.local` before starting a voice session:
 
-```dotenv
-NEXT_PUBLIC_AGORA_APP_ID=your_agora_app_id
-NEXT_AGORA_APP_CERTIFICATE=your_agora_app_certificate
-```
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_AGORA_APP_ID` | Agora project App ID; public and needed at build/runtime. |
+| `NEXT_AGORA_APP_CERTIFICATE` | Server-side token signing and agent credentials. |
+| `AGENT_TOOL_SERVER_URL` | Public HTTPS origin of this app, reachable by Agora tool callbacks. |
+| `AGORA_CUSTOMER_ID` | Server-side Agora REST Customer ID for RTM publishing. |
+| `AGORA_CUSTOMER_SECRET` | Matching REST Customer Secret; not the App Certificate. |
 
-You don’t need separate API keys for the default speech and language models. Put the App Certificate in `.env.local` and never expose it in browser code.
+Enable Conversational AI and RTM for your Agora project. For local callbacks, run `ngrok http 3000`, put its HTTPS origin in `AGENT_TOOL_SERVER_URL` and restart the app. Use an origin without a path, query or credentials. Start/stop and tools share this Next.js server. Never put server credentials in `NEXT_PUBLIC_*` variables.
 
-See [env.local.example](env.local.example) for the configuration template.
+Doctor warns when full voice/tool/RTM settings are missing; resolve those warnings before a voice test. The public tool URL and REST credentials are required for starting the complete demo.
 
-**2. Start the app**
+## Try the demo
+
+Choose card support or fraud alert. Use only the fictional profile shown on screen for the current session. A fresh session selects a different sample customer/card and transaction history; the selected data stays consistent throughout the call. Ask about an unfamiliar charge and follow the verification steps. Identify a transaction, review the proposed action and confirm or decline it. Try a lost card or travel notice in a fresh session.
+
+The published profile is a test fixture, not secure customer authentication. Do not enter real identity details, full card numbers, PINs or banking passwords. Voice confirmation demonstrates an agent workflow; real financial actions need an appropriate authorization mechanism.
+
+## How it works
+
+1. Next.js creates a scoped, expiring demo session and starts the Agora voice agent with HTTP tool contracts.
+2. Tools read or update server-owned fictional bank state after verification and business-rule checks.
+3. Proposed mutations create a review. A later confirmation executes the exact current review with duplicate-request protection.
+4. The structured result returns to the model. The same state reaches the browser through RTM, driving the dynamic banking views.
+5. Clicks use the same business service and notify the agent to read current state. Transcript text never triggers account mutations.
+
+See [architecture](ARCHITECTURE.md), the [eight-step recipe](RECIPE.md), the [build plan](docs/CARD-SUPPORT-BUILD-PLAN.md) and [validation/open decisions](docs/IMPLEMENTATION-REVIEW.md).
+
+## Preview
+
+![Bank transaction detail](.github/screenshots/financial-desktop-detail.png)
+
+[Action confirmation](.github/screenshots/financial-desktop-confirmation.png) · [Completed case](.github/screenshots/financial-desktop-outcome.png) · [Mobile session layout](.github/screenshots/financial-mobile-ended.png)
+
+## Storage and hosting
+
+No banking API, Redis or database is required. State lives in **one Node process**, expires, and is lost on restart. Use a single-instance server for this version. Multi-instance or serverless deployments need a shared state adapter before deployment; an unchanged Vercel deployment is not equivalent to the local single-process demo. Browser localStorage is not the banking source of truth.
+
+## Verify and extend
 
 ```bash
-pnpm run doctor
-pnpm run dev
+pnpm run verify
 ```
 
-Open [http://localhost:3000](http://localhost:3000), choose **Start the verification demo**, and allow microphone access. Ask the assistant to summarize the conversation if needed, then click the hang-up button (**End session**).
+Offline verification checks code and simulated behavior. A production build does not prove voice or RTM delivery. Separately test voice → tool → result → response → UI, along with click/voice agreement, session isolation and reconnection.
 
-Each session ends automatically after 10 minutes; choose Start again to continue.
+- Agent instructions: [lib/agent-config.ts](lib/agent-config.ts)
+- HTTP tool contracts: [lib/agent-tools.ts](lib/agent-tools.ts)
+- Mock bank and authorization: [lib/bank-store.ts](lib/bank-store.ts)
+- Shared UI state: [lib/bank-types.ts](lib/bank-types.ts)
+- Scenario copy: [lib/presentation.ts](lib/presentation.ts)
 
-<a id="deployment"></a>
+Replace the mock bank behind its tool contracts when integrating a real service. Preserve confirmation, idempotency, scoped access and honest results. Keep provider secrets out of prompts and browser bundles.
 
-### Deploy to Vercel
-
-[![Import into Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FAgoraIO-Community%2Fagora-financial-verification-demo&env=NEXT_PUBLIC_AGORA_APP_ID%2CNEXT_AGORA_APP_CERTIFICATE&envDescription=Agora%20App%20ID%20and%20App%20Certificate%20from%20Agora%20Console.%20Enable%20Conversational%20AI%20for%20the%20project.&envLink=https%3A%2F%2Fdocs.agora.io%2Fen%2Fintroduction%2Fconsole-setup&project-name=agora-financial-verification-demo&repository-name=agora-financial-verification-demo)
-
-1. Click the button to clone this repository into your Git account and import it into Vercel.
-2. Select **Next.js** and Node.js 24.
-3. Add `NEXT_PUBLIC_AGORA_APP_ID` and `NEXT_AGORA_APP_CERTIFICATE` under **Environment Variables**, then deploy.
-
-The maintained Community demo uses GitHub Actions for production deployment after verification. README/documentation-only updates do not deploy; application, asset, dependency and build configuration changes on `main` do. See [maintainer deployment setup](https://github.com/AgoraIO-Community/agora-financial-verification-demo/blob/main/docs/npm-release.md#production-website-deployment-with-github-actions) for credentials, path filters and manual deployment. The production workflow runs only in the Community repository.
-
-## How It Works
-
-1. Choose **Start the verification demo** and allow microphone access.
-2. When prompted, say “training pass” to continue.
-3. Say “I would like to practice reporting an unfamiliar card charge.”
-4. Then say “Switch the practice scenario to a lost card and a lock request instead.”
-5. Ask for a recap and check that the spoken draft reflects the change.
-
-In a separate call, try “training fail” and check that the assistant stops before discussing the account.
-
-### Architecture
-
-```mermaid
-flowchart TB
-  Browser[Browser voice workspace] <-->|Audio over RTC| Agent[Agora voice AI Agent]
-  Agent -->|Transcript and events over RTM| Browser
-  Browser -->|Start and stop requests| Server[Next.js server]
-  Server -->|RTC and RTM tokens| Browser
-  Server -->|Start and stop| Agent
-  Reference[Bundled scenario reference] -->|Prompt context| Server
-```
-
-Next.js issues browser tokens and supplies the scenario instructions when starting the Agora Agent. Conversation behavior is prompt-driven; no live business system is connected. See [ARCHITECTURE.md](ARCHITECTURE.md) for details.
-
-<a id="faq-and-limitations"></a>
-
-## FAQ
-
-### What should I say?
-
-I would like to practice reporting an unfamiliar card charge. When prompted, say “training pass” to continue. In a separate call, try “training fail” and check that the assistant stops before discussing the account.
-
-### What is available?
-
-Rehearse successful or unsuccessful verification using a public practice phrase. Discuss a fictional card charge or rehearse requesting a lock for a lost card. Switch between the supported requests and hear a spoken recap.
-
-### What remains simulated?
-
-The public phrases select an exercise outcome. No identity check, card lock, dispute filing or call transfer takes place. Use fictional details and leave out card numbers, PINs, passwords, verification codes and other personal or transaction details.
-
-### Why can’t I start a voice session?
-
-Check browser microphone permission, the selected input device, and your Agora App ID, App Certificate, and Conversational AI access. Use localhost or HTTPS. Run `pnpm run doctor` for local configuration checks, then use the page’s error message to guide a retry.
-
-### Can I save a copy of the conversation?
-
-Yes. Open Inspector and select **Export session evidence** to download the current or latest call as JSON. Export it before starting another call or refreshing the page.
-
-<a id="customize"></a>
-
-### How do I make this demo more realistic?
-
-Connect your own knowledge base and business services using [RAG](https://docs.agora.io/en/ai/build/custom-model-integration/custom-llm), [tool calling](https://docs.agora.io/en/ai/build/tools/custom-tools), or [MCP](https://docs.agora.io/en/ai/build/tools/mcp-tools). When adding tools, set `advancedFeatures.enable_tools` to `true` in [Agent setup](app/api/invite-agent/route.ts).
-
-### How do I adapt this demo to my own use case?
-
-Customize the agent’s prompt, business tools, and interface for your scenario.
-
-### How do I verify a change?
-
-Run `pnpm run verify` to check the template, mocked API contracts and production build. Verify the conversation in a real browser call. See the [scenario guide](RECIPE.md).
-
-## License and Attribution
-
-Licensed under the [MIT License](LICENSE). Retain the [third-party notices](THIRD_PARTY_NOTICES.md).
-
-This scenario draws on the [LiveKit homepage examples](https://github.com/livekit/agents/tree/main/examples/homepage) and uses original prompts and fictional examples.
-
-## More
-
-- **[Recipes](https://recipes.agora.io/):** Explore more Agora demos and integrations.
-- **[Docs](https://docs.agora.io/en/ai):** Learn how to build and extend voice agents.
-- **[Console](https://console.agora.io/):** Create projects and manage credentials and usage.
+[Agora Recipes](https://recipes.agora.io/topics/popular-use-cases) · [Agora Console](https://console.agora.io/) · [License](LICENSE)
