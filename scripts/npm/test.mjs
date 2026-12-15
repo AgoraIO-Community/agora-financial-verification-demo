@@ -59,7 +59,8 @@ try {
   for (const file of ['scripts/npm', 'docs/npm-release.md', '.github/workflows/npm-release.yml', '.github/workflows/deploy.yml']) {
     await assert.rejects(fs.stat(path.join(generated, file)), { code: 'ENOENT' });
   }
-  for (const document of ['README.md', 'README.zh-CN.md', 'README.ja.md', 'AGENTS.md', 'ARCHITECTURE.md', 'RECIPE.md', 'THIRD_PARTY_NOTICES.md']) {
+  // Validate links in every bundled Markdown file, including the recipe's nested docs.
+  for (const document of bundledPaths.filter(file => file.endsWith('.md'))) {
     const text = await fs.readFile(path.join(generated, document), 'utf8');
     for (const [, target] of text.matchAll(/\[[^\]\n]*\]\(([^)\s]+)\)/g)) {
       if (/^(?:https?:|mailto:|#)/.test(target)) continue;
