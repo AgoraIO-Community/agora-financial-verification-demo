@@ -56,9 +56,9 @@ See [architecture](ARCHITECTURE.md), the [eight-step recipe](RECIPE.md), the [bu
 
 ## Preview
 
-![Bank transaction detail](.github/screenshots/financial-desktop-detail.png)
+![Bank transaction detail](.github/images/financial-desktop-detail.png)
 
-[Action confirmation](.github/screenshots/financial-desktop-confirmation.png) · [Completed case](.github/screenshots/financial-desktop-outcome.png) · [Mobile session layout](.github/screenshots/financial-mobile-ended.png)
+[Action confirmation](.github/images/financial-desktop-confirmation.png) · [Completed case](.github/images/financial-desktop-outcome.png) · [Mobile session layout](.github/images/financial-mobile-ended.png)
 
 ## Storage and hosting
 
