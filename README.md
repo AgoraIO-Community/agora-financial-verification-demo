@@ -22,6 +22,8 @@ pnpm install --frozen-lockfile
 cp env.local.example .env.local
 ```
 
+The first local install records its start time in `.agora-demo-install-time`. pnpm writes it before dependency resolution. With `npm install`, the install script reads the npm process start time when available. Reinstalling preserves the original value.
+
 Fill in `NEXT_PUBLIC_AGORA_APP_ID` and `NEXT_AGORA_APP_CERTIFICATE` in `.env.local`. Keep the certificate and all other secrets server-side.
 
 ```bash
