@@ -27,6 +27,9 @@ assert.match(read('postcss.config.mjs'), /@tailwindcss\/postcss/);
 for (const file of ['app/page.tsx', 'components/LandingPage.tsx']) {
   assert.ok(!/entry=recipes|skipEntryDialog/.test(read(file)), 'Do not couple entry behavior to Recipes: ' + file);
 }
+// The hosted build instruments the shared button, even if the welcome page stops rendering it.
+assert.match(read('components/BankWelcome.tsx'), /<PreCallBuildButton\b[^>]*\bonBuild=\{onBuild\}/,
+  'Use PreCallBuildButton on the bank welcome page so hosted Build Now clicks are tracked.');
 for (const field of ['recognition.model', 'recognition.language', 'reasoning.model', 'synthesis.model', 'synthesis.voice']) {
   assert.ok(read('app/api/invite-agent/route.ts').includes('RUNTIME_PROFILE.' + field), 'Invite must consume runtime-profile: ' + field);
 }

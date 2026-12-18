@@ -8,9 +8,9 @@ import { ScenarioIdentity } from './ScenarioIdentity';
 import { Dialog } from './ui/dialog';
 import { ScenarioFaq } from './ScenarioFaq';
 import { ConversationWorkspace } from './ConversationWorkspace';
-import { BankWelcome, type BankScenario } from './BankWelcome';
+import { BankWelcome } from './BankWelcome';
 import { BankWorkspace } from './BankWorkspace';
-import type { BankSnapshot, BankResult } from '@/lib/bank-types';
+import type { BankSnapshot, BankResult, BankScenario } from '@/lib/bank-types';
 import { ScenarioInspector } from './ScenarioInspector';
 import { DeveloperGuide } from './DeveloperGuide';
 
@@ -494,7 +494,7 @@ function ScenarioShell({ scenario: selectedScenario, onScenario, bank, ui, activ
             <PostCallFeedback />
           </section>
         ) : (
-          <BankWelcome scenario={selectedScenario} onScenario={onScenario} loading={loading} error={error} onStart={onStart} onBuild={onBuild} />
+          <BankWelcome onRequestUseCase={() => setFeedbackPlacement('pre_call')} scenario={selectedScenario} onScenario={onScenario} loading={loading} error={error} onStart={onStart} onBuild={onBuild} />
         )}
       </ConversationWorkspace>
       {business ? <section className="demo-business" aria-label={`${scenario.name} details`}>{business}</section> : null}

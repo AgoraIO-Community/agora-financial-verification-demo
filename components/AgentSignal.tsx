@@ -166,7 +166,9 @@ export function AgentSignal({
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       canvas!.width = Math.round(width * ratio);
       canvas!.height = Math.round(height * ratio);
-      schedule();
+      // Resizing clears the canvas, including paused and reduced-motion frames.
+      cancelAnimationFrame(frame);
+      draw(performance.now(), !visible || document.hidden);
     }
     const resize = new ResizeObserver(refresh);
     resize.observe(canvas);
