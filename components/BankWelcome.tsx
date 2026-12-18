@@ -1,37 +1,79 @@
 'use client';
 
-import { PreCallBuildButton } from './QuickstartPreCallCard';
-import { ArrowUpRight, CreditCard, PhoneIncoming, ShieldCheck } from 'lucide-react';
+import Image from 'next/image';
 import type { MouseEventHandler } from 'react';
+import {
+  Check, CreditCard, Loader2, LockKeyhole, Mic,
+  PhoneIncoming, Plane, ReceiptText, ShieldCheck, ShieldQuestion, Store,
+} from 'lucide-react';
+import { type BankScenario } from '@/lib/bank-types';
+import { bankWelcome, presentation } from '@/lib/presentation';
+import { Button } from './ui/button';
+import { PreCallBuildButton } from './QuickstartPreCallCard';
+import { UseCaseRequestLink } from './DemoFeedback';
 
-export type BankScenario = 'support' | 'fraud-alert';
-export function BankWelcome({ scenario, onScenario, onStart, onBuild, loading, error }: {
+const exampleIcons = { ReceiptText, LockKeyhole, Plane, Store, Check, ShieldQuestion };
+
+export function BankWelcome({ scenario, onScenario, onStart, onBuild, onRequestUseCase, loading, error }: {
   scenario: BankScenario;
   onScenario: (scenario: BankScenario) => void;
   onStart: () => void;
   onBuild: MouseEventHandler<HTMLButtonElement>;
+  onRequestUseCase: () => void;
   loading: boolean;
   error: string | null;
 }) {
-  return <section className="bank-welcome">
-    <div className="bank-welcome-copy">
-      <span className="bank-eyebrow"><ShieldCheck size={15} /> Maple Harbor Bank · fictional demo</span>
-      <h2>A little clarity.<br /><span>A lot more confidence.</span></h2>
-      <p>Talk through an unfamiliar charge, protect your card, or tell us about your next trip.</p>
-    </div>
-    <div className="bank-scenarios" role="group" aria-label="Choose a demo scenario">
-      <button type="button" aria-pressed={scenario === 'support'} className="bank-scenario" onClick={() => onScenario('support')} disabled={loading}>
-        <CreditCard size={21} /><strong>Card support</strong><span>You call us. Review a charge or manage your card.</span>
-      </button>
-      <button type="button" aria-pressed={scenario === 'fraud-alert'} className="bank-scenario" onClick={() => onScenario('fraud-alert')} disabled={loading}>
-        <PhoneIncoming size={21} /><strong>Fraud alert</strong><span>The agent opens with an alert. Simulated in your browser.</span>
-      </button>
-    </div>
-    <p className="bank-note">Use the fictional profile shown when the session starts. No real card, identity details, or money needed.</p>
-    {error && <p role="alert" className="bank-error">{error}</p>}
-    <div className="bank-button-row">
-      <button className="bank-primary" type="button" disabled={loading} onClick={onStart}>{loading ? 'Connecting…' : scenario === 'support' ? 'Talk to card support' : 'Try the fraud alert'} <ArrowUpRight size={17} /></button>
-      <PreCallBuildButton onBuild={onBuild} />
-    </div>
-  </section>;
+  const selected = bankWelcome[scenario];
+  return (
+    <section className="bank-welcome">
+      <div className="bank-hero">
+        <div className="bank-intro">
+          <h2>{presentation.name}</h2>
+          <p aria-live="polite">{selected.description}</p>
+        </div>
+        <Image className="bank-art" src="/maple-harbor.webp" alt="" width={1380} height={925} priority />
+        <div className="bank-start">
+          <div className="bank-scenarios" role="group" aria-label="Choose a demo scenario">
+            {(['support', 'fraud-alert'] as const).map(mode => {
+              const Icon = mode === 'support' ? CreditCard : PhoneIncoming;
+              return (
+                <button type="button" key={mode} aria-pressed={scenario === mode}
+                  onClick={() => onScenario(mode)} disabled={loading}>
+                  <Icon size={19} aria-hidden="true" />
+                  {bankWelcome[mode].name}
+                </button>
+              );
+            })}
+          </div>
+          <div className="bank-button-row">
+            <Button size="lg" onClick={onStart} disabled={loading} aria-busy={loading}>
+              {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Mic aria-hidden="true" />}
+              {loading ? 'Connecting…' : selected.start}
+            </Button>
+            <PreCallBuildButton onBuild={onBuild} />
+          </div>
+          <p className="bank-note">10-minute voice demo. Microphone required.</p>
+          {error && <p role="alert" className="bank-error">Couldn’t connect. Try again or open Inspector for details.</p>}
+        </div>
+      </div>
+      <section className="bank-examples" aria-labelledby="example-title">
+        <h3 id="example-title">{selected.prompt}</h3>
+        <ul>
+          {selected.examples.map(({ icon, title, phrase }) => {
+            const Icon = exampleIcons[icon];
+            return (
+              <li key={title}>
+                <strong><Icon size={18} aria-hidden="true" />{title}</strong>
+                <p>“{phrase}”</p>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <footer className="bank-footer">
+        <p><ShieldCheck size={16} aria-hidden="true" />Use only the sample details shown during the call. All banking activity is simulated.</p>
+        <UseCaseRequestLink onOpen={onRequestUseCase} />
+      </footer>
+    </section>
+  );
 }

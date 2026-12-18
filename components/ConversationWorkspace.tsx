@@ -22,10 +22,7 @@ export function ConversationWorkspace({
   inspection: InspectionSnapshot;
 }) {
   const [paused, setPaused] = useState(false);
-  const ready =
-    inspection.lifecycle === 'ready' ||
-    inspection.lifecycle === 'starting' ||
-    inspection.lifecycle === 'error';
+  const ready = !voice && inspection.lifecycle !== 'ended';
   const copy = SIGNAL_COPY[activity.state];
   const muted = inspection.lifecycle === 'live' && inspection.microphoneState === 'muted';
   const description = muted
@@ -42,32 +39,34 @@ export function ConversationWorkspace({
       className={`demo-workspace ${ready ? 'demo-workspace-ready' : 'demo-workspace-session'}`}
     >
       <div className="demo-main-content">{children}</div>
-      <aside className="demo-sidebar" aria-label={`${scenario.name} activity`}>
-        <section className="demo-agent" aria-label="Agent activity">
-          <div className="demo-agent-control">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={
-                paused ? 'Resume Agent animation' : 'Pause Agent animation'
-              }
-              aria-pressed={paused}
-              onClick={() => setPaused((value) => !value)}
+      {voice && (
+        <aside className="demo-sidebar" aria-label={`${scenario.name} activity`}>
+          <section className="demo-agent" aria-label="Agent activity">
+            <div className="demo-agent-control">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={
+                  paused ? 'Resume Agent animation' : 'Pause Agent animation'
+                }
+                aria-pressed={paused}
+                onClick={() => setPaused((value) => !value)}
+              >
+                {paused ? <Play /> : <Pause />}
+              </Button>
+            </div>
+            <AgentSignal activity={activity} paused={paused} />
+            <div
+              className={`demo-agent-copy ${activity.state === 'idle' ? 'sr-only' : ''}`}
+              role="status"
             >
-              {paused ? <Play /> : <Pause />}
-            </Button>
-          </div>
-          <AgentSignal activity={activity} paused={paused} />
-          <div
-            className={`demo-agent-copy ${activity.state === 'idle' ? 'sr-only' : ''}`}
-            role="status"
-          >
-            <h2>{copy.title}</h2>
-            {description ? <p>{description}</p> : null}
-          </div>
-        </section>
-        {voice}
-      </aside>
+              <h2>{copy.title}</h2>
+              {description ? <p>{description}</p> : null}
+            </div>
+          </section>
+          {voice}
+        </aside>
+      )}
     </main>
   );
 }

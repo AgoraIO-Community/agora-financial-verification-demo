@@ -4,7 +4,7 @@ export type { ScenarioPresentation } from '@/types/presentation';
 export const presentation: ScenarioPresentation = {
   "id": "financial-verification",
   "name": "Bank Card Support Assistant",
-  "purpose": "Review a charge, protect a card, or prepare for a trip.",
+  "purpose": "Card services and fraud alerts",
   "summary": "Review a charge, protect a card, or prepare for a trip.",
   "featuresHeading": "In this conversation",
   "features": [
@@ -66,3 +66,28 @@ export const presentation: ScenarioPresentation = {
 };
 
 export function getScenarioPresentation(): ScenarioPresentation { return presentation; }
+
+export const bankWelcome = {
+  support: {
+    name: 'Card support',
+    description: 'Ask Maple Harbor Bank’s voice assistant about a charge, a lost card, or a trip.',
+    start: 'Talk to card support',
+    prompt: 'Try saying',
+    examples: [
+      { icon: 'ReceiptText', title: 'Review a charge', phrase: 'Can you walk me through my recent charges?' },
+      { icon: 'LockKeyhole', title: 'Lock a lost card', phrase: 'I lost my card. Can you lock it?' },
+      { icon: 'Plane', title: 'Add a travel notice', phrase: 'I’m going to Portugal next week.' },
+    ],
+  },
+  'fraud-alert': {
+    name: 'Fraud alert',
+    description: 'The assistant starts a simulated call in your browser to review a flagged purchase.',
+    start: 'Try the fraud alert',
+    prompt: 'When the assistant asks about the purchase',
+    examples: [
+      { icon: 'Store', title: 'Check the merchant', phrase: 'How does it appear on my statement?' },
+      { icon: 'Check', title: 'Recognize the charge', phrase: 'Yes, I made that purchase.' },
+      { icon: 'ShieldQuestion', title: 'Report a problem', phrase: 'That wasn’t me. Please lock my card and open a case.' },
+    ],
+  },
+} as const;
