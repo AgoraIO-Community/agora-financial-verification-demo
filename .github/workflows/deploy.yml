@@ -51,6 +51,7 @@ jobs:
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       NEXT_PUBLIC_DEMO_ANALYTICS_ORIGIN: https://agora-financial-verification-demo.vercel.app
       NEXT_PUBLIC_DEMO_ANALYTICS_CONTENT_SLUG: agora-financial-verification-demo
+      NEXT_PUBLIC_RECIPE_URL: https://recipes.agora.io/recipes/agora-financial-verification-demo
     steps:
       - uses: actions/checkout@v4
         with:
