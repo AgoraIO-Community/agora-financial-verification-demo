@@ -2,6 +2,8 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
+> **Conversational AI v3：** このブランチは `agora-agents` 3 を通じて Agora Conversational AI v3 API を使用します。以前の v2 Engine 版は [`v2` ブランチ](https://github.com/AgoraIO-Community/agora-financial-verification-demo/tree/v2) に残しています。
+
 Agora、Next.js、サーバー側ツールによる架空の銀行音声デモです。本人確認、取引詳細、操作確認、カード状態やケースの控えへと画面が切り替わります。ツール結果はモデルに返り、サーバーの状態を画面に反映します。
 
 ## 機能

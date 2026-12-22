@@ -41,7 +41,7 @@ function IdentityCheck({ snapshot, onAction, busy, ended }: WorkspaceProps) {
       ) : (
         <form className="bank-form" autoComplete="off" onSubmit={event => {
           event.preventDefault();
-          void onAction('verify_demo_customer', Object.fromEntries(new FormData(event.currentTarget)));
+          void onAction('verifyDemoCustomer', Object.fromEntries(new FormData(event.currentTarget)));
         }}>
           <h3>Or enter the details here</h3>
           <label>Fictional name<input name="name" placeholder={demoCustomer.name} maxLength={80} required disabled={busy} /></label>
@@ -78,12 +78,12 @@ function DemoCard({ card }: { card: NonNullable<BankSnapshot['card']> }) {
 
 function TransactionDetail({ transaction, onAction, busy, ended, snapshot }: WorkspaceProps & { transaction: BankTransaction }) {
   const { id, merchant, location, category, date, descriptor, amount, response } = transaction;
-  const respond = (recognized: boolean) => onAction('record_transaction_response', { transactionId: id, recognized });
+  const respond = (recognized: boolean) => onAction('recordTransactionResponse', { transactionId: id, recognized });
   return (
     <section className="bank-panel bank-detail">
       <div className="bank-panel-header">
         {ended ? <h2>Purchase details</h2> : (
-          <button className="bank-link" disabled={busy} onClick={() => onAction('get_recent_transactions')}>
+          <button className="bank-link" disabled={busy} onClick={() => onAction('getRecentTransactions')}>
             <ArrowLeft size={16} /> All transactions
           </button>
         )}
@@ -129,14 +129,14 @@ function Activity(props: WorkspaceProps) {
       {!transactions.length ? <>
         <p className="bank-note">Ask the assistant about a purchase or view the sample transactions here.</p>
         <div className="bank-button-row">
-          <button className="bank-secondary" disabled={busy} onClick={() => onAction(scenario === 'fraud-alert' ? 'get_flagged_transaction' : 'get_recent_transactions')}>
+          <button className="bank-secondary" disabled={busy} onClick={() => onAction(scenario === 'fraud-alert' ? 'getFlaggedTransaction' : 'getRecentTransactions')}>
             <ReceiptText size={17} />View transactions
           </button>
         </div>
       </> : <>
         <div className="bank-transactions">
           {(all ? transactions : transactions.slice(0, 3)).map(item => (
-            <button className="bank-transaction" key={item.id} disabled={busy || ended} onClick={() => onAction('select_transaction', { transactionId: item.id })}>
+            <button className="bank-transaction" key={item.id} disabled={busy || ended} onClick={() => onAction('selectTransaction', { transactionId: item.id })}>
               <span>
                 <strong>{item.merchant}</strong>
                 <small>{item.location} · {item.date}{item.flagged && <span> · Flagged</span>}</small>
@@ -160,7 +160,7 @@ function CardServices({ snapshot, onAction, busy }: WorkspaceProps) {
     <section className="bank-panel" hidden={!!snapshot.pendingReview}>
       <h2>Card services</h2>
       <div className="bank-action-grid">
-        <button className="bank-secondary" disabled={busy || locked} onClick={() => onAction('lock_card')}>
+        <button className="bank-secondary" disabled={busy || locked} onClick={() => onAction('lockCard')}>
           <LockKeyhole size={16} />Lock lost card
         </button>
         <button className="bank-secondary" disabled={busy || locked} aria-expanded={panel === 'travel' && !locked}
@@ -175,7 +175,7 @@ function CardServices({ snapshot, onAction, busy }: WorkspaceProps) {
       {!locked && (
         <form hidden={panel !== 'travel'} className="bank-form" onSubmit={event => {
           event.preventDefault();
-          void onAction('set_travel_notice', Object.fromEntries(new FormData(event.currentTarget)));
+          void onAction('setTravelNotice', Object.fromEntries(new FormData(event.currentTarget)));
         }}>
           <div className="bank-form-row">
             <label>Destination<input name="destination" placeholder="Lisbon, Portugal" maxLength={80} required /></label>
@@ -187,7 +187,7 @@ function CardServices({ snapshot, onAction, busy }: WorkspaceProps) {
       <form hidden={panel !== 'handoff'} className="bank-form" onSubmit={event => {
         event.preventDefault();
         const reason = new FormData(event.currentTarget).get('reason');
-        void onAction('request_specialist_handoff', { reason, summary: reason });
+        void onAction('requestSpecialistHandoff', { reason, summary: reason });
       }}>
         <label>What would you like help with?<textarea name="reason" placeholder="I have a question about replacing my card." maxLength={240} required /></label>
         <button className="bank-primary" disabled={busy}>Review specialist request</button>
@@ -212,8 +212,8 @@ function BankSessionWorkspace(props: WorkspaceProps) {
             {!ended && <>
               <p className="bank-note">Confirm by voice or below. Only your demo records will change.</p>
               <div className="bank-button-row">
-                <button className="bank-primary" disabled={busy} onClick={() => onAction('confirm_bank_action', { reviewId: pendingReview.id, decision: 'confirm' })}>Confirm action</button>
-                <button className="bank-secondary" disabled={busy} onClick={() => onAction('confirm_bank_action', { reviewId: pendingReview.id, decision: 'decline' })}>Not now</button>
+                <button className="bank-primary" disabled={busy} onClick={() => onAction('confirmBankAction', { reviewId: pendingReview.id, decision: 'confirm' })}>Confirm action</button>
+                <button className="bank-secondary" disabled={busy} onClick={() => onAction('confirmBankAction', { reviewId: pendingReview.id, decision: 'decline' })}>Not now</button>
               </div>
             </>}
           </section>

@@ -10,7 +10,7 @@ import { POST as voice } from '../app/api/bank/tools/route';
 import { GET as getToken } from '../app/api/generate-agora-token/route';
 import { POST as stop } from '../app/api/stop-conversation/route';
 const DEMO_CUSTOMER = BANK_FIXTURES[0].customer;
-const verified = async () => { const { sessionToken: t } = await createBankSession('support', 0); await executeBankTool(t, 'verify_demo_customer', DEMO_CUSTOMER); return t; };
+const verified = async () => { const { sessionToken: t } = await createBankSession('support', 0); await executeBankTool(t, 'verifyDemoCustomer', DEMO_CUSTOMER); return t; };
 const fail = (fn: () => Promise<unknown>, code: string) => assert.rejects(fn, (e: unknown) => e instanceof BankError && e.code === code);
 async function verifyMixedInputSession() {
     const { sessionToken: token, snapshot } = await createBankSession('support', 1);
@@ -21,41 +21,47 @@ async function verifyMixedInputSession() {
         method: 'POST', headers: { Authorization: 'Bearer ' + capability }, body: JSON.stringify({ tool, ...args }),
     }));
     const originalFetch = globalThis.fetch;
-    const updates: { path: string; instructions: string }[] = [];
+    const updates: { path: string; method: string; instructions: string; carried: unknown[] }[] = [];
     globalThis.fetch = async (url, init) => {
-        const { properties } = JSON.parse(String(init?.body));
-        updates.push({ path: new URL(String(url)).pathname, instructions: properties.llm.system_messages[0].content });
-        return Response.json({ agent_id: 'mixed-agent', status: 'RUNNING' });
+        const path = new URL(url instanceof Request ? url.url : String(url)).pathname;
+        if ((init?.method ?? 'GET') === 'GET' && path.endsWith('/history'))
+            return Response.json({ agent_session_id: 'mixed-agent', status: 'running', items: [{ role: 'user', content: 'Earlier caller turn' }] });
+        const { agent } = JSON.parse(String(init?.body));
+        const [system, ...carried] = agent.overrides.messages;
+        updates.push({ path, method: String(init?.method), instructions: system.content, carried });
+        return Response.json({ agent_session_id: 'mixed-agent', status: 'running', create_ts: 1, stop_ts: null, failure: null });
     };
     try {
-        assert.equal((await call('lock_card', { verificationStatus: 'verified' })).status, 403);
-        assert.equal((await (await call('get_session_state')).json()).verificationStatus, 'unverified');
+        assert.equal((await call('lockCard', { verificationStatus: 'verified' })).status, 403);
+        assert.equal((await (await call('getSessionState')).json()).verificationStatus, 'unverified');
         const verified = await action(new NextRequest('http://localhost/api/bank/actions', {
             method: 'POST', headers: { 'x-demo-session': token },
-            body: JSON.stringify({ tool: 'verify_demo_customer', args: snapshot.demoCustomer }),
+            body: JSON.stringify({ tool: 'verifyDemoCustomer', args: snapshot.demoCustomer }),
         }));
         assert.equal((await verified.json()).code, 'verified');
         assert.equal(updates.length, 1);
-        assert.match(updates[0].path, /\/agents\/mixed-agent\/update$/);
+        assert.match(updates[0].path, /\/sessions\/mixed-agent$/);
+        assert.equal(updates[0].method, 'PATCH');
+        assert.deepEqual(updates[0].carried, [{ role: 'user', content: 'Earlier caller turn' }], 'The v3 update must keep the call history');
         assert.match(updates[0].instructions, /server has verified/i);
         assert.ok(!updates[0].instructions.includes(snapshot.demoCustomer.name));
-        const current = await (await call('get_session_state')).json();
+        const current = await (await call('getSessionState')).json();
         assert.equal(current.verificationStatus, 'verified');
         assert.equal(current.reviewStatus, 'none');
         assert.equal(current.snapshot.revision, 1);
         const trip = { destination: 'Porto', returnDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10) };
-        const review = await (await call('set_travel_notice', trip)).json();
+        const review = await (await call('setTravelNotice', trip)).json();
         assert.equal(review.snapshot.revision, 2);
         assert.equal(review.snapshot.travelNotice, null);
         const decision = { reviewId: review.snapshot.pendingReview.id, decision: 'confirm' };
-        await executeBankTool(token, 'confirm_bank_action', decision);
-        const replay = await (await call('confirm_bank_action', decision)).json();
+        await executeBankTool(token, 'confirmBankAction', decision);
+        const replay = await (await call('confirmBankAction', decision)).json();
         assert.deepEqual(replay.snapshot.travelNotice, trip);
         assert.equal(replay.snapshot.revision, 3);
-        const saved = await (await call('get_session_state')).json();
+        const saved = await (await call('getSessionState')).json();
         assert.equal(saved.verificationStatus, 'verified');
         assert.equal(saved.reviewStatus, 'completed');
-        await call('verify_demo_customer', snapshot.demoCustomer);
+        await call('verifyDemoCustomer', snapshot.demoCustomer);
         assert.equal(updates.length, 1);
     } finally {
         globalThis.fetch = originalFetch;
@@ -80,7 +86,7 @@ async function verifyVoiceUpdates() {
         assert.equal((await reader.read()).done, false);
         const response = await voice(new NextRequest('http://localhost/api/bank/tools', {
             method: 'POST', headers: { Authorization: 'Bearer ' + toolToken },
-            body: JSON.stringify({ tool: 'get_flagged_transaction' }),
+            body: JSON.stringify({ tool: 'getFlaggedTransaction' }),
         }));
         assert.equal(response.status, 200);
         assert.equal((await response.json()).uiNotified, true);
@@ -104,14 +110,14 @@ async function verifyPurchaseReviews() {
     const feedback = { transactionId: 'txn-flagged', recognized: false };
     const both = { ...feedback, requestedAction: 'lock_and_open_case' };
     try {
-        await fail(() => call('record_transaction_response', both), 'verification_required');
-        await call('verify_demo_customer', snapshot.demoCustomer);
-        await fail(() => call('record_transaction_response', both), 'transaction_required');
-        const original = await call('get_flagged_transaction');
-        await fail(() => call('record_transaction_response', { ...both, recognized: true }), 'invalid_input');
-        await fail(() => call('record_transaction_response', { ...feedback, requestedAction: 'other' }), 'invalid_input');
+        await fail(() => call('recordTransactionResponse', both), 'verification_required');
+        await call('verifyDemoCustomer', snapshot.demoCustomer);
+        await fail(() => call('recordTransactionResponse', both), 'transaction_required');
+        const original = await call('getFlaggedTransaction');
+        await fail(() => call('recordTransactionResponse', { ...both, recognized: true }), 'invalid_input');
+        await fail(() => call('recordTransactionResponse', { ...feedback, requestedAction: 'other' }), 'invalid_input');
         assert.deepEqual(await readBankSnapshot(sessionToken), original.snapshot);
-        const prepared = await call('record_transaction_response', both);
+        const prepared = await call('recordTransactionResponse', both);
         const review = prepared.snapshot.pendingReview!;
         assert.equal(review?.kind, 'lock_card_and_open_case');
         assert.equal(review.args.transactionId, feedback.transactionId);
@@ -122,31 +128,31 @@ async function verifyPurchaseReviews() {
 
         // A duplicate answer, standalone lock or unrelated handoff must not replace the combined review.
         for (const duplicate of [
-            await call('record_transaction_response', both),
-            await call('record_transaction_response', feedback),
-            await call('lock_card'),
-            await call('request_specialist_handoff', { reason: 'Card assistance', summary: 'Question' }),
+            await call('recordTransactionResponse', both),
+            await call('recordTransactionResponse', feedback),
+            await call('lockCard'),
+            await call('requestSpecialistHandoff', { reason: 'Card assistance', summary: 'Question' }),
         ]) {
             assert.deepEqual(duplicate.snapshot.pendingReview, review);
             assert.equal(duplicate.snapshot.revision, review.revision);
         }
-        await call('confirm_bank_action', { reviewId: review.id, decision: 'decline' });
-        const recorded = await call('record_transaction_response', { ...feedback, requestedAction: 'record_only' });
+        await call('confirmBankAction', { reviewId: review.id, decision: 'decline' });
+        const recorded = await call('recordTransactionResponse', { ...feedback, requestedAction: 'record_only' });
         assert.equal(recorded.snapshot.pendingReview, null);
         assert.equal(recorded.snapshot.card?.status, 'active');
         assert.equal(recorded.snapshot.case, null);
-        const only = await call('record_transaction_response', { ...feedback, requestedAction: 'lock_card' });
-        assert.equal(only.snapshot.pendingReview?.kind, 'lock_card');
+        const only = await call('recordTransactionResponse', { ...feedback, requestedAction: 'lockCard' });
+        assert.equal(only.snapshot.pendingReview?.kind, 'lockCard');
         const upgraded = await call('lock_card_and_open_case', { transactionId: feedback.transactionId });
         assert.equal(upgraded.snapshot.pendingReview?.kind, 'lock_card_and_open_case');
         const stale = { reviewId: only.snapshot.pendingReview!.id, decision: 'confirm' };
-        await fail(() => call('confirm_bank_action', stale), 'review_expired');
+        await fail(() => call('confirmBankAction', stale), 'review_expired');
         const current = { reviewId: upgraded.snapshot.pendingReview!.id, decision: 'confirm' };
-        const done = await call('confirm_bank_action', current);
+        const done = await call('confirmBankAction', current);
         assert.equal(done.snapshot.card?.status, 'locked');
         assert.equal(done.snapshot.case?.transactionId, feedback.transactionId);
-        assert.deepEqual((await call('confirm_bank_action', current)).snapshot, done.snapshot);
-        assert.deepEqual((await call('record_transaction_response', both)).snapshot, done.snapshot);
+        assert.deepEqual((await call('confirmBankAction', current)).snapshot, done.snapshot);
+        assert.deepEqual((await call('recordTransactionResponse', both)).snapshot, done.snapshot);
     } finally {
         await markBankStopped(sessionToken);
         await revokeBankSession(sessionToken);
@@ -162,26 +168,26 @@ async function verifySharedStorage(url: string) {
         const identity = await allocateBankIdentity(token, 'shared-channel');
         const tool = await bindBankSession(token, identity.channel, identity.uid);
         await setBankAgent(token, 'test-agent');
-        await executeBankTool(tool, 'get_flagged_transaction', {}, true);
+        await executeBankTool(tool, 'getFlaggedTransaction', {}, true);
         const transactionId = 'txn-flagged';
-        await executeBankTool(token, 'record_transaction_response', { transactionId, recognized: false });
+        await executeBankTool(token, 'recordTransactionResponse', { transactionId, recognized: false });
         await Promise.all([
             executeBankTool(tool, 'lock_card_and_open_case', { transactionId }, true),
-            executeBankTool(token, 'lock_card', {}),
+            executeBankTool(token, 'lockCard', {}),
         ]);
         const prepared = await readBankSnapshot(token);
         assert.equal(prepared.pendingReview?.kind, 'lock_card_and_open_case');
         const decision = { reviewId: prepared.pendingReview!.id, decision: 'confirm' };
         closeBankStorage();
         const [click, callback] = await Promise.all([
-            executeBankTool(token, 'confirm_bank_action', decision),
-            executeBankTool(tool, 'confirm_bank_action', decision, true),
+            executeBankTool(token, 'confirmBankAction', decision),
+            executeBankTool(tool, 'confirmBankAction', decision, true),
         ]);
         assert.ok(click.snapshot.case?.reference);
         assert.deepEqual(click.snapshot, callback.snapshot);
         assert.equal(click.snapshot.revision, prepared.revision + 1);
         await markBankStopped(token);
-        await fail(() => executeBankTool(tool, 'get_session_state', {}, true), 'session_expired');
+        await fail(() => executeBankTool(tool, 'getSessionState', {}, true), 'session_expired');
         await revokeBankSession(token);
         await fail(() => readBankSnapshot(token), 'session_expired');
         console.log('Redis reconnect, concurrent voice/click confirmation and revocation passed.');
@@ -219,91 +225,91 @@ async function main() {
     for (let i = 0; i < BANK_FIXTURES.length; i++) cycle.push((await createBankSession('support')).snapshot.demoCustomer.cardLastFour);
     assert.equal(new Set(cycle).size, BANK_FIXTURES.length);
     const mixed = await createBankSession('support', 1);
-    assert.equal((await executeBankTool(mixed.sessionToken, 'verify_demo_customer', BANK_FIXTURES[0].customer)).code, 'verification_failed');
+    assert.equal((await executeBankTool(mixed.sessionToken, 'verifyDemoCustomer', BANK_FIXTURES[0].customer)).code, 'verification_failed');
     for (let i = 0; i < BANK_FIXTURES.length; i++) {
         const fixtureSession = await createBankSession('support', i);
         assert.equal(fixtureSession.snapshot.demoCustomer.name, BANK_FIXTURES[i].customer.name);
         assert.equal(fixtureSession.snapshot.transactions.length, 0);
-        assert.equal((await executeBankTool(fixtureSession.sessionToken, 'verify_demo_customer', BANK_FIXTURES[i].customer)).code, 'verified');
-        const tx = (await executeBankTool(fixtureSession.sessionToken, 'get_recent_transactions', {})).snapshot.transactions;
+        assert.equal((await executeBankTool(fixtureSession.sessionToken, 'verifyDemoCustomer', BANK_FIXTURES[i].customer)).code, 'verified');
+        const tx = (await executeBankTool(fixtureSession.sessionToken, 'getRecentTransactions', {})).snapshot.transactions;
         assert.equal(tx.length, 7);
         assert.equal(tx[0].merchant, BANK_FIXTURES[i].merchant);
-        assert.deepEqual((await executeBankTool(fixtureSession.sessionToken, 'get_recent_transactions', {})).snapshot.transactions, tx);
-        assert.match((await executeBankTool(fixtureSession.sessionToken, 'lock_card', {})).message, new RegExp(BANK_FIXTURES[i].customer.cardLastFour));
+        assert.deepEqual((await executeBankTool(fixtureSession.sessionToken, 'getRecentTransactions', {})).snapshot.transactions, tx);
+        assert.match((await executeBankTool(fixtureSession.sessionToken, 'lockCard', {})).message, new RegExp(BANK_FIXTURES[i].customer.cardLastFour));
     }
     const fresh = await createBankSession('support', 0);
     assert.equal(fresh.snapshot.card, null);
     assert.deepEqual(fresh.snapshot.transactions, []);
-    await fail(() => executeBankTool(fresh.sessionToken, 'get_recent_transactions', {}), 'verification_required');
+    await fail(() => executeBankTool(fresh.sessionToken, 'getRecentTransactions', {}), 'verification_required');
     for (let n = 0; n < 3; n++)
-        await executeBankTool(fresh.sessionToken, 'verify_demo_customer', { ...DEMO_CUSTOMER, cardLastFour: '0000' });
-    assert.equal((await executeBankTool(fresh.sessionToken, 'verify_demo_customer', DEMO_CUSTOMER)).code, 'locked_out');
+        await executeBankTool(fresh.sessionToken, 'verifyDemoCustomer', { ...DEMO_CUSTOMER, cardLastFour: '0000' });
+    assert.equal((await executeBankTool(fresh.sessionToken, 'verifyDemoCustomer', DEMO_CUSTOMER)).code, 'locked_out');
     const viewSession = await verified();
-    const flaggedView = (await executeBankTool(viewSession, 'get_flagged_transaction', {})).snapshot;
-    const listView = (await executeBankTool(viewSession, 'get_recent_transactions', {})).snapshot;
+    const flaggedView = (await executeBankTool(viewSession, 'getFlaggedTransaction', {})).snapshot;
+    const listView = (await executeBankTool(viewSession, 'getRecentTransactions', {})).snapshot;
     assert.equal(listView.selectedTransactionId, null); assert.ok(listView.revision > flaggedView.revision);
     const t = await verified();
-    await executeBankTool(t, 'get_recent_transactions', {});
-    await fail(() => executeBankTool(t, 'record_transaction_response', { transactionId: 'txn-flagged', recognized: 'false' }), 'invalid_input');
-    await executeBankTool(t, 'record_transaction_response', { transactionId: 'txn-flagged', recognized: false });
+    await executeBankTool(t, 'getRecentTransactions', {});
+    await fail(() => executeBankTool(t, 'recordTransactionResponse', { transactionId: 'txn-flagged', recognized: 'false' }), 'invalid_input');
+    await executeBankTool(t, 'recordTransactionResponse', { transactionId: 'txn-flagged', recognized: false });
     const prep = await executeBankTool(t, 'lock_card_and_open_case', { transactionId: 'txn-flagged' });
     assert.equal(prep.snapshot.card?.status, 'active');
     assert.equal(prep.snapshot.case, null);
     const reviewId = prep.snapshot.pendingReview!.id;
     const other = await verified();
-    await fail(() => executeBankTool(other, 'confirm_bank_action', { reviewId, decision: 'confirm' }), 'review_expired');
+    await fail(() => executeBankTool(other, 'confirmBankAction', { reviewId, decision: 'confirm' }), 'review_expired');
     const [result, duplicate] = await Promise.all([
-        executeBankTool(t, 'confirm_bank_action', { reviewId, decision: 'confirm' }),
-        executeBankTool(t, 'confirm_bank_action', { reviewId, decision: 'confirm' }),
+        executeBankTool(t, 'confirmBankAction', { reviewId, decision: 'confirm' }),
+        executeBankTool(t, 'confirmBankAction', { reviewId, decision: 'confirm' }),
     ]);
     assert.equal(result.snapshot.case?.reference, duplicate.snapshot.case?.reference);
     assert.equal(result.snapshot.card?.status, 'locked');
     assert.ok(result.snapshot.case?.reference);
-    const replay = await executeBankTool(t, 'confirm_bank_action', { reviewId, decision: 'confirm' });
+    const replay = await executeBankTool(t, 'confirmBankAction', { reviewId, decision: 'confirm' });
     assert.equal(replay.snapshot.case?.reference, result.snapshot.case?.reference);
-    await fail(() => executeBankTool(t, 'confirm_bank_action', { reviewId, decision: 'decline' }), 'decision_conflict');
-    await executeBankTool(t, 'record_transaction_response', { transactionId: 'txn-flagged', recognized: true });
+    await fail(() => executeBankTool(t, 'confirmBankAction', { reviewId, decision: 'decline' }), 'decision_conflict');
+    await executeBankTool(t, 'recordTransactionResponse', { transactionId: 'txn-flagged', recognized: true });
     assert.equal((await readBankSnapshot(t)).card?.status, 'locked');
     assert.ok((await readBankSnapshot(t)).case);
-    await fail(() => executeBankTool(t, 'set_travel_notice', { destination: 'Paris', returnDate: '2099-01-01' }), 'card_locked');
-    const stale = (await executeBankTool(other, 'lock_card', {})).snapshot.pendingReview!;
-    await executeBankTool(other, 'get_recent_transactions', {});
-    await fail(() => executeBankTool(other, 'confirm_bank_action', { reviewId: stale.id, decision: 'confirm' }), 'review_expired');
+    await fail(() => executeBankTool(t, 'setTravelNotice', { destination: 'Paris', returnDate: '2099-01-01' }), 'card_locked');
+    const stale = (await executeBankTool(other, 'lockCard', {})).snapshot.pendingReview!;
+    await executeBankTool(other, 'getRecentTransactions', {});
+    await fail(() => executeBankTool(other, 'confirmBankAction', { reviewId: stale.id, decision: 'confirm' }), 'review_expired');
     assert.equal((await readBankSnapshot(other)).pendingReview, null);
-    const expiring = (await executeBankTool(other, 'lock_card', {})).snapshot.pendingReview!;
+    const expiring = (await executeBankTool(other, 'lockCard', {})).snapshot.pendingReview!;
     const clock = Date.now;
     try {
         Date.now = () => expiring.expiresAt + 1;
-        await fail(() => executeBankTool(other, 'confirm_bank_action', { reviewId: expiring.id, decision: 'confirm' }), 'review_expired');
+        await fail(() => executeBankTool(other, 'confirmBankAction', { reviewId: expiring.id, decision: 'confirm' }), 'review_expired');
         assert.equal((await readBankSnapshot(other)).pendingReview, null);
-        assert.equal((await executeBankTool(other, 'lock_card', {})).code, 'confirmation_required');
+        assert.equal((await executeBankTool(other, 'lockCard', {})).code, 'confirmation_required');
     } finally {
         Date.now = clock;
     }
     const travel = await verified();
-    await fail(() => executeBankTool(travel, 'set_travel_notice', { destination: 'Paris', returnDate: '2026-02-30' }), 'invalid_date');
+    await fail(() => executeBankTool(travel, 'setTravelNotice', { destination: 'Paris', returnDate: '2026-02-30' }), 'invalid_date');
     const returnDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-    const tr = (await executeBankTool(travel, 'set_travel_notice', { destination: 'Paris', returnDate })).snapshot.pendingReview!;
+    const tr = (await executeBankTool(travel, 'setTravelNotice', { destination: 'Paris', returnDate })).snapshot.pendingReview!;
     const travelIdentity = await allocateBankIdentity(travel, 'travel');
     const agentToken = await bindBankSession(travel, travelIdentity.channel, travelIdentity.uid);
-    const reread = () => executeBankTool(agentToken, 'get_session_state', {}, true);
+    const reread = () => executeBankTool(agentToken, 'getSessionState', {}, true);
     assert.equal((await reread()).reviewStatus, 'pending');
-    await executeBankTool(travel, 'confirm_bank_action', { reviewId: tr.id, decision: 'confirm' });
+    await executeBankTool(travel, 'confirmBankAction', { reviewId: tr.id, decision: 'confirm' });
     const saved = await reread();
     assert.equal(saved.reviewStatus, 'completed');
-    assert.equal(saved.actionKind, 'set_travel_notice');
+    assert.equal(saved.actionKind, 'setTravelNotice');
     assert.match(saved.message, /travel notice is saved/i);
     assert.equal(saved.snapshot.pendingReview, null);
-    const updated = await executeBankTool(travel, 'set_travel_notice', { destination: 'Berlin', returnDate });
+    const updated = await executeBankTool(travel, 'setTravelNotice', { destination: 'Berlin', returnDate });
     assert.equal((await reread()).reviewStatus, 'pending');
-    await executeBankTool(travel, 'confirm_bank_action', { reviewId: updated.snapshot.pendingReview!.id, decision: 'decline' });
+    await executeBankTool(travel, 'confirmBankAction', { reviewId: updated.snapshot.pendingReview!.id, decision: 'decline' });
     assert.equal((await reread()).reviewStatus, 'declined');
     assert.equal((await readBankSnapshot(travel)).travelNotice?.destination, 'Paris');
-    const handoff = (await executeBankTool(travel, 'request_specialist_handoff', { reason: 'Question', summary: 'Sample card question' })).snapshot.pendingReview!;
-    await executeBankTool(travel, 'confirm_bank_action', { reviewId: handoff.id, decision: 'confirm' });
+    const handoff = (await executeBankTool(travel, 'requestSpecialistHandoff', { reason: 'Question', summary: 'Sample card question' })).snapshot.pendingReview!;
+    await executeBankTool(travel, 'confirmBankAction', { reviewId: handoff.id, decision: 'confirm' });
     assert.ok((await readBankSnapshot(travel)).handoff?.reference);
-    assert.equal((await reread()).actionKind, 'request_specialist_handoff');
-    await executeBankTool(travel, 'get_recent_transactions', {});
+    assert.equal((await reread()).actionKind, 'requestSpecialistHandoff');
+    await executeBankTool(travel, 'getRecentTransactions', {});
     assert.equal((await reread()).reviewStatus, 'none');
     const revoked = await verified();
     const revokedIdentity = await allocateBankIdentity(revoked, 'test-channel');
@@ -311,7 +317,7 @@ async function main() {
     await fail(() => revokeBankSession(revoked), 'call_active');
     await markBankStopped(revoked);
     await revokeBankSession(revoked);
-    await fail(() => executeBankTool(voiceToken, 'get_session_state', {}, true), 'session_expired');
+    await fail(() => executeBankTool(voiceToken, 'getSessionState', {}, true), 'session_expired');
     const expired = await verified();
     const now = Date.now;
     Date.now = () => now() + 31 * 60000;
@@ -334,18 +340,18 @@ async function main() {
     const routeToken = await verified();
     const routeIdentity = await allocateBankIdentity(routeToken, 'test-channel');
     const v = await bindBankSession(routeToken, routeIdentity.channel, routeIdentity.uid);
-    const unauthorized = await voice(new NextRequest('http://localhost/api/bank/tools', { method: 'POST', headers: { Authorization: 'Bearer ' + routeToken }, body: JSON.stringify({ tool: 'get_session_state' }) }));
+    const unauthorized = await voice(new NextRequest('http://localhost/api/bank/tools', { method: 'POST', headers: { Authorization: 'Bearer ' + routeToken }, body: JSON.stringify({ tool: 'getSessionState' }) }));
     assert.equal(unauthorized.status, 401);
-    const good = await voice(new NextRequest('http://localhost/api/bank/tools', { method: 'POST', headers: { Authorization: 'Bearer ' + v }, body: JSON.stringify({ tool: 'get_session_state' }) }));
+    const good = await voice(new NextRequest('http://localhost/api/bank/tools', { method: 'POST', headers: { Authorization: 'Bearer ' + v }, body: JSON.stringify({ tool: 'getSessionState' }) }));
     assert.equal(good.status, 200);
-    const cross = await action(new NextRequest('http://localhost/api/bank/actions', { method: 'POST', headers: { Origin: 'https://evil.test', 'x-demo-session': routeToken }, body: JSON.stringify({ tool: 'get_card_summary', args: {} }) }));
+    const cross = await action(new NextRequest('http://localhost/api/bank/actions', { method: 'POST', headers: { Origin: 'https://evil.test', 'x-demo-session': routeToken }, body: JSON.stringify({ tool: 'getCardSummary', args: {} }) }));
     assert.equal(cross.status, 403);
     const wrongStop = await stop(new NextRequest('http://localhost/api/stop-conversation', { method: 'POST', body: JSON.stringify({ agent_id: 'foreign', bankSessionToken: routeToken }) }));
     assert.equal(wrongStop.status, 403);
     const defs = getScenarioTools('https://tools.example.test', v);
     await verifyPurchaseReviews();
     assert.equal(defs.some(d => d.function.name === 'lock_card_and_open_case'), false);
-    const responseTool = defs.find(d => d.function.name === 'record_transaction_response');
+    const responseTool = defs.find(d => d.function.name === 'recordTransactionResponse');
     assert.equal(responseTool?.server?.body?.requestedAction, '{{args.requestedAction}}');
     assert.ok(defs.every(d => d.type === 'function' && d.server?.headers?.Authorization === 'Bearer ' + v));
     await verifyMixedInputSession();

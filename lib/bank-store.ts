@@ -149,10 +149,10 @@ export function bankChannel(token: string, voice: boolean) {
 }
 
 const completedActions: Record<BankActionKind, string> = {
-    lock_card: 'The demo card is locked.',
+    lockCard: 'The demo card is locked.',
     lock_card_and_open_case: 'The demo card is locked and the case is open.',
-    set_travel_notice: 'The travel notice is saved.',
-    request_specialist_handoff: 'The simulated specialist request is recorded.',
+    setTravelNotice: 'The travel notice is saved.',
+    requestSpecialistHandoff: 'The simulated specialist request is recorded.',
 };
 
 function describeReview({ snapshot, lastDecision }: Entry): {
@@ -175,7 +175,7 @@ function verificationMessage(snapshot: BankSnapshot) {
     if (snapshot.verification.status === 'locked-out') return 'Three checks failed. Start a new demo session.';
     if (snapshot.verification.status === 'unverified') return 'The sample profile still requires verification.';
     if (snapshot.scenario === 'fraud-alert' && !snapshot.transactions.length)
-        return 'Identity verified for this entire session. Call get_flagged_transaction now and ask about that purchase.';
+        return 'Identity verified for this entire session. Call getFlaggedTransaction now and ask about that purchase.';
     return 'Identity verified for this entire session. Skip identity questions and proceed with the requested service.';
 }
 
@@ -188,11 +188,11 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
         s.pendingReview = null;
         s.revision++;
     };
-    if (tool === 'get_session_state') {
+    if (tool === 'getSessionState') {
         const { status, kind, message } = describeReview(entry);
         return { ...result('state', message), reviewStatus: status, actionKind: kind };
     }
-    if (tool === 'verify_demo_customer') {
+    if (tool === 'verifyDemoCustomer') {
         if (s.verification.status === 'locked-out')
             return result('locked_out', verificationMessage(s), false);
         if (s.verification.status === 'verified')
@@ -220,23 +220,23 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
     }
     if (s.verification.status !== 'verified')
         throw new BankError(403, 'verification_required', 'Verify the fictional customer first.');
-    if (tool === 'get_card_summary')
+    if (tool === 'getCardSummary')
         return result('card', 'Current simulated card status.');
-    if (tool === 'get_recent_transactions' || tool === 'get_flagged_transaction') {
+    if (tool === 'getRecentTransactions' || tool === 'getFlaggedTransaction') {
         if (!s.transactions.length) {
             s.transactions = fixtureTransactions(entry.fixture, entry.createdAt);
             changed();
         }
-        if (tool === 'get_recent_transactions' && s.selectedTransactionId !== null) {
+        if (tool === 'getRecentTransactions' && s.selectedTransactionId !== null) {
             s.selectedTransactionId = null; changed();
         }
-        if (tool === 'get_flagged_transaction' && s.selectedTransactionId !== 'txn-flagged') {
+        if (tool === 'getFlaggedTransaction' && s.selectedTransactionId !== 'txn-flagged') {
             s.selectedTransactionId = 'txn-flagged';
             changed();
         }
         return result('transactions', 'Retrieved fictional transaction records.');
     }
-    if (tool === 'select_transaction') {
+    if (tool === 'selectTransaction') {
         const id = str(args, 'transactionId');
         if (!s.transactions.some(t => t.id === id))
             throw new BankError(400, 'transaction_required', 'Retrieve transactions before selecting one.');
@@ -248,7 +248,7 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
     }
     const revisionBeforeAction = s.revision;
     let action = tool;
-    if (tool === 'record_transaction_response') {
+    if (tool === 'recordTransactionResponse') {
         const id = str(args, 'transactionId');
         const transaction = s.transactions.find(t => t.id === id);
         if (!transaction)
@@ -257,7 +257,7 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
             throw new BankError(400, 'invalid_input', 'recognized must be a boolean.');
         // Older tools and the on-screen buttons only record the caller's answer.
         const requested = args.requestedAction === undefined ? 'record_only' : args.requestedAction;
-        if (requested !== 'record_only' && requested !== 'lock_card' && requested !== 'lock_and_open_case')
+        if (requested !== 'record_only' && requested !== 'lockCard' && requested !== 'lock_and_open_case')
             throw new BankError(400, 'invalid_input', 'Choose a supported purchase action.');
         if (args.recognized && requested !== 'record_only')
             throw new BankError(400, 'invalid_input', 'A recognized purchase cannot request a dispute action.');
@@ -269,9 +269,9 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
         }
         if (requested === 'record_only')
             return result('response_recorded', args.recognized ? 'Recorded as recognized. Existing card locks or cases are unchanged.' : 'Recorded as unrecognized. Offer a card lock and case if needed. Wait for the caller to request an action.');
-        action = requested === 'lock_and_open_case' ? 'lock_card_and_open_case' : 'lock_card';
+        action = requested === 'lock_and_open_case' ? 'lock_card_and_open_case' : 'lockCard';
     }
-    if (tool === 'confirm_bank_action') {
+    if (tool === 'confirmBankAction') {
         const reviewId = str(args, 'reviewId');
         const decision = str(args, 'decision');
         if (decision !== 'confirm' && decision !== 'decline')
@@ -286,20 +286,20 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
         }
         const review = s.pendingReview;
         if (!review || review.id !== reviewId || review.expiresAt <= Date.now() || review.revision !== s.revision)
-            throw new BankError(409, 'review_expired', 'The review changed or expired. Call get_session_state and wait for a fresh answer before confirming a different review.');
+            throw new BankError(409, 'review_expired', 'The review changed or expired. Call getSessionState and wait for a fresh answer before confirming a different review.');
         if (decision === 'confirm') {
-            if (review.kind === 'lock_card' || review.kind === 'lock_card_and_open_case') {
+            if (review.kind === 'lockCard' || review.kind === 'lock_card_and_open_case') {
                 s.card!.status = 'locked';
                 s.travelNotice = null;
             }
             if (review.kind === 'lock_card_and_open_case' && !s.case)
                 s.case = { reference: 'CASE-' + randomUUID().slice(0, 8).toUpperCase(), transactionId: review.args.transactionId, status: 'open' };
-            if (review.kind === 'set_travel_notice') {
+            if (review.kind === 'setTravelNotice') {
                 if (s.card!.status !== 'active')
                     throw new BankError(409, 'card_locked', 'A locked card cannot receive a travel notice.');
                 s.travelNotice = { destination: review.args.destination, returnDate: review.args.returnDate };
             }
-            if (review.kind === 'request_specialist_handoff')
+            if (review.kind === 'requestSpecialistHandoff')
                 s.handoff = { reference: 'HELP-' + randomUUID().slice(0, 8).toUpperCase(), queue: 'Card specialist', reason: review.args.reason, summary: review.args.summary };
         }
         changed();
@@ -307,11 +307,11 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
         entry.completed[reviewId] = decision;
         return completed();
     }
-    if (!['lock_card', 'lock_card_and_open_case', 'set_travel_notice', 'request_specialist_handoff'].includes(action))
+    if (!['lockCard', 'lock_card_and_open_case', 'setTravelNotice', 'requestSpecialistHandoff'].includes(action))
         throw new BankError(404, 'unknown_tool', 'Unknown bank tool.');
     let summary = '';
     let values: Record<string, string> = {};
-    if (action === 'lock_card') {
+    if (action === 'lockCard') {
         if (s.card!.status === 'locked')
             return result('already_completed', 'The demo card is already locked.');
         summary = `Lock your demo card ending ${s.card!.lastFour}.`;
@@ -329,7 +329,7 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
         values = { transactionId };
         summary = `Lock your demo card and open a case for ${t.merchant}, USD ${t.amount.toFixed(2)}.`;
     }
-    if (action === 'set_travel_notice') {
+    if (action === 'setTravelNotice') {
         if (s.card!.status === 'locked')
             throw new BankError(409, 'card_locked', 'A locked card cannot receive a travel notice.');
         const destination = str(args, 'destination', 80);
@@ -342,14 +342,14 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
         values = { destination, returnDate };
         summary = `Save a demo travel notice for ${destination} through ${returnDate}.`;
     }
-    if (action === 'request_specialist_handoff') {
+    if (action === 'requestSpecialistHandoff') {
         values = { reason: str(args, 'reason'), summary: str(args, 'summary', 500) };
         summary = `Record a simulated card-specialist handoff: ${values.reason}. No real callback is scheduled.`;
     }
     const current = s.pendingReview;
     const same = current?.kind === action && JSON.stringify(current.args) === JSON.stringify(values);
     // A lock can expand to a lock and case. A late lock or handoff cannot narrow that review.
-    const upgrade = current?.kind === 'lock_card' && action === 'lock_card_and_open_case';
+    const upgrade = current?.kind === 'lockCard' && action === 'lock_card_and_open_case';
     if (current && current.kind !== action && !upgrade) {
         return {
             ...result('review_pending', 'Keep the current review. ' + current.summary + ' Clarify any change with the caller before replacing it.'),
@@ -362,7 +362,7 @@ function execute(entry: Entry, tool: string, args: Record<string, unknown>): Ban
         s.pendingReview = { id: randomUUID(), kind: action as BankActionKind, args: values, summary, revision: s.revision, expiresAt: Date.now() + 5 * 60000 };
     }
     return {
-        ...result('confirmation_required', summary + ' Wait for a subsequent explicit confirmation before calling confirm_bank_action.'),
+        ...result('confirmation_required', summary + ' Wait for a subsequent explicit confirmation before calling confirmBankAction.'),
         reviewStatus: 'pending', actionKind: s.pendingReview!.kind,
     };
 }

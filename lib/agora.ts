@@ -1,4 +1,4 @@
-import { AgoraClient, Area } from 'agora-agents';
+import { AgoraClient } from 'agora-agents';
 import { ConvoAITokenBuilder } from 'agora-token';
 import { getBankInstructions } from './agent-config';
 import type { BankSnapshot } from './bank-types';
@@ -12,7 +12,6 @@ export function agentControlClient(operation: 'update' | 'stop') {
     throw new Error('Missing Agora configuration. Set NEXT_PUBLIC_AGORA_APP_ID and NEXT_AGORA_APP_CERTIFICATE.');
   }
   return new AgoraClient({
-    area: Area.US,
     appId,
     appCertificate,
     authToken: ConvoAITokenBuilder.buildToken(
@@ -26,13 +25,19 @@ export async function updateAgentVerification(agentId: string, snapshot: BankSna
   try {
     const client = agentControlClient('update');
     const content = getBankInstructions(snapshot);
-    await client.agents.update({
-      appid: client.appId,
-      agentId,
-      properties: { llm: { system_messages: [{ role: 'system', content }] } },
+    // v3 PATCH /sessions/{id}: `messages` replaces the whole running context, including the
+    // instructions and the conversation so far. Keep the refreshed instructions first and
+    // carry the committed turns over so the agent does not lose the call history.
+    const history = await client.sessions
+      .history({ agentSessionId: agentId }, { timeoutInSeconds: 3, maxRetries: 0 })
+      .then((h) => h.items.map(({ role, content }) => ({ role, content })))
+      .catch(() => []);
+    await client.sessions.update({
+      agentSessionId: agentId,
+      agent: { overrides: { messages: [{ role: 'system', content }, ...history] } },
     }, { timeoutInSeconds: 3, maxRetries: 0 });
   } catch {
-    // Verification is already committed. The agent can still recover via get_session_state.
+    // Verification is already committed. The agent can still recover via getSessionState.
     console.warn('Could not refresh the voice agent’s verification instructions.');
   }
 }
