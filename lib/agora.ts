@@ -25,16 +25,11 @@ export async function updateAgentVerification(agentId: string, snapshot: BankSna
   try {
     const client = agentControlClient('update');
     const content = getBankInstructions(snapshot);
-    // v3 PATCH /sessions/{id}: `messages` replaces the whole running context, including the
-    // instructions and the conversation so far. Keep the refreshed instructions first and
-    // carry the committed turns over so the agent does not lose the call history.
-    const history = await client.sessions
-      .history({ agentSessionId: agentId }, { timeoutInSeconds: 3, maxRetries: 0 })
-      .then((h) => h.items.map(({ role, content }) => ({ role, content })))
-      .catch(() => []);
+    // v3 PATCH /sessions/{id}: `overrides.messages` replaces only the system-message prefix.
+    // The engine keeps its own conversation memory, so send just the refreshed instructions.
     await client.sessions.update({
       agentSessionId: agentId,
-      agent: { overrides: { messages: [{ role: 'system', content }, ...history] } },
+      agent: { overrides: { messages: [{ role: 'system', content }] } },
     }, { timeoutInSeconds: 3, maxRetries: 0 });
   } catch {
     // Verification is already committed. The agent can still recover via getSessionState.

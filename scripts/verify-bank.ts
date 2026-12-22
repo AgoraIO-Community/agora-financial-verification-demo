@@ -24,10 +24,10 @@ async function verifyMixedInputSession() {
     const updates: { path: string; method: string; instructions: string; carried: unknown[] }[] = [];
     globalThis.fetch = async (url, init) => {
         const path = new URL(url instanceof Request ? url.url : String(url)).pathname;
-        if ((init?.method ?? 'GET') === 'GET' && path.endsWith('/history'))
-            return Response.json({ agent_session_id: 'mixed-agent', status: 'running', items: [{ role: 'user', content: 'Earlier caller turn' }] });
+        assert.ok(!path.endsWith('/history'), 'The v3 update must not read the session history');
         const { agent } = JSON.parse(String(init?.body));
         const [system, ...carried] = agent.overrides.messages;
+        assert.equal(system.role, 'system');
         updates.push({ path, method: String(init?.method), instructions: system.content, carried });
         return Response.json({ agent_session_id: 'mixed-agent', status: 'running', create_ts: 1, stop_ts: null, failure: null });
     };
@@ -42,7 +42,7 @@ async function verifyMixedInputSession() {
         assert.equal(updates.length, 1);
         assert.match(updates[0].path, /\/sessions\/mixed-agent$/);
         assert.equal(updates[0].method, 'PATCH');
-        assert.deepEqual(updates[0].carried, [{ role: 'user', content: 'Earlier caller turn' }], 'The v3 update must keep the call history');
+        assert.deepEqual(updates[0].carried, [], 'The v3 update must send only the system message; the engine keeps the call history');
         assert.match(updates[0].instructions, /server has verified/i);
         assert.ok(!updates[0].instructions.includes(snapshot.demoCustomer.name));
         const current = await (await call('getSessionState')).json();
