@@ -1,28 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { V3Error } from 'agora-agents';
 import { agentControlClient } from '@/lib/agora';
 import { StopConversationRequest } from '@/types/conversation';
 
 import { beginBankStop, BankError, markBankStopped } from '@/lib/bank-store';
 import { bankError, sameOrigin } from '@/lib/bank-http';
 
-function isAgentAlreadyStoppingOrStopped(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-
-  const maybeErr = error as {
-    statusCode?: number;
-    body?: { detail?: string; reason?: string };
-    message?: string;
-  };
-
-  const statusCode = maybeErr.statusCode;
-  const reason = maybeErr.body?.reason?.toLowerCase();
-  const detail = maybeErr.body?.detail?.toLowerCase() ?? maybeErr.message?.toLowerCase() ?? '';
-
-  if (statusCode === 404) return true;
-  if (reason === 'invalidrequest' && detail.includes('already in the process of shutting down')) {
-    return true;
-  }
-  return false;
+function isSessionAlreadyStoppingOrStopped(error: unknown): boolean {
+  if (!(error instanceof V3Error)) return false;
+  // 404 TaskNotFound: the session is gone. Any other 404 (for example an unknown project) is a real failure.
+  if (error.statusCode === 404) return !error.reason || error.reason === 'TaskNotFound';
+  // 409 TaskNotRunning / TaskConflict: the session already stopped or is stopping.
+  return (
+    error.statusCode === 409 &&
+    (error.reason === 'TaskNotRunning' || error.reason === 'TaskConflict')
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -43,9 +35,10 @@ export async function POST(request: NextRequest) {
 
     const client = agentControlClient('stop');
     try {
-      await client.stopAgent(agent_id);
+      // agent_id carries the v3 session ID returned by /api/invite-agent.
+      await client.sessions.stop({ agentSessionId: agent_id });
     } catch (error) {
-      if (isAgentAlreadyStoppingOrStopped(error)) {
+      if (isSessionAlreadyStoppingOrStopped(error)) {
         // Treat stop as idempotent: agent is already exiting (or gone).
         await markBankStopped(body.bankSessionToken!);
         return NextResponse.json({ success: true, state: 'already-stopping' });

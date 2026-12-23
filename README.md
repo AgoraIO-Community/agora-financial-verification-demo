@@ -2,6 +2,8 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
+> **Conversational AI v3:** this branch uses the Agora Conversational AI v3 API through `agora-agents` 3. The previous v2 Engine version stays on the [`v2` branch](https://github.com/AgoraIO-Community/agora-financial-verification-demo/tree/v2).
+
 A voice-driven fictional banking workspace built with Agora, Next.js and server-side tools. The screen changes with the task: verification, transaction details, action review, then a card status or case receipt. The agent receives tool results and the browser displays the latest server state.
 
 ## What you can try

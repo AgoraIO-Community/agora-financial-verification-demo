@@ -2,6 +2,8 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
+> **Conversational AI v3：** 此分支通过 `agora-agents` 3 使用 Agora Conversational AI v3 API。之前的 v2 Engine 版本保留在 [`v2` 分支](https://github.com/AgoraIO-Community/agora-financial-verification-demo/tree/v2)。
+
 基于 Agora、Next.js 和服务端工具的虚构银行语音演示。界面随任务变化，显示身份验证、交易详情、操作确认和卡片状态或案件回执。工具结果返回模型，浏览器同步服务端状态。
 
 ## 功能

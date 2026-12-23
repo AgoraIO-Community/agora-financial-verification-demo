@@ -12,7 +12,7 @@ export type BankTransaction = {
     flagged: boolean;
     response: 'unreviewed' | 'recognized' | 'unrecognized';
 };
-export type BankActionKind = 'lock_card' | 'lock_card_and_open_case' | 'set_travel_notice' | 'request_specialist_handoff';
+export type BankActionKind = 'lockCard' | 'lock_card_and_open_case' | 'setTravelNotice' | 'requestSpecialistHandoff';
 export type BankReview = {
     id: string;
     revision: number;

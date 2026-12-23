@@ -34,15 +34,15 @@ Actual outbound telephone delivery is a separate integration milestone using ver
 
 | Tool | Responsibility |
 | --- | --- |
-| `verify_demo_customer` | Validate fixture details; return verified/failed/locked-out and remaining attempts. |
-| `get_card_summary` | Return only the verified session's masked card and current status. |
-| `get_recent_transactions` | Return seeded transactions with stable IDs, merchant, amount, currency and date. |
-| `get_flagged_transaction` | Return the scoped purchase for the fraud-alert scenario. |
-| `record_transaction_response` | Persist recognized/unrecognized status; return the next permitted action. |
+| `verifyDemoCustomer` | Validate fixture details; return verified/failed/locked-out and remaining attempts. |
+| `getCardSummary` | Return only the verified session's masked card and current status. |
+| `getRecentTransactions` | Return seeded transactions with stable IDs, merchant, amount, currency and date. |
+| `getFlaggedTransaction` | Return the scoped purchase for the fraud-alert scenario. |
+| `recordTransactionResponse` | Persist recognized/unrecognized status; return the next permitted action. |
 | `lock_card_and_open_case` | Execute the confirmed freeze/case operation atomically and idempotently. |
-| `lock_card` | Execute a confirmed lost-card freeze without creating a duplicate case. |
-| `set_travel_notice` | Validate and save destination and dates on an active card. |
-| `request_specialist_handoff` | Save a simulated queue assignment, reason and summary; return a reference. |
+| `lockCard` | Execute a confirmed lost-card freeze without creating a duplicate case. |
+| `setTravelNotice` | Validate and save destination and dates on an active card. |
+| `requestSpecialistHandoff` | Save a simulated queue assignment, reason and summary; return a reference. |
 
 All business tools enforce verification and session ownership on the server. The model cannot bypass these checks by asserting that the customer is verified. Separate verification from account mutations so the contract is clear to developers.
 

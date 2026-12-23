@@ -385,12 +385,12 @@ export default function LandingPage() {
       if (agoraData?.agentUid) {
         try {
           const { AgoraVoiceAI, ChatMessageType, ChatMessagePriority } = await import('agora-agent-client-toolkit');
-          const event = tool === 'confirm_bank_action' ? `Review ${result.code}` : `Screen action ${result.code}`;
+          const event = tool === 'confirmBankAction' ? `Review ${result.code}` : `Screen action ${result.code}`;
           await AgoraVoiceAI.getInstance().sendText(agoraData.agentUid, {
             messageType: ChatMessageType.TEXT,
             priority: ChatMessagePriority.APPEND,
             responseInterruptable: true,
-            text: `Screen notification. ${event} (revision ${result.snapshot.revision}). Call get_session_state and acknowledge the latest result.`,
+            text: `Screen notification. ${event} (revision ${result.snapshot.revision}). Call getSessionState and acknowledge the latest result.`,
           });
         } catch { setBankError('The screen action completed, but the assistant could not be notified. Tell it to check your current demo state.'); }
       }

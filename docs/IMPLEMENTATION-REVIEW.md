@@ -34,8 +34,8 @@ Travel notices and human handoffs remain clearly fictional capabilities. No real
 
 - Type checking, lint, mock bank/HTTP regressions and independent lifecycle/confirmation probes passed during development.
 - Production webpack build passed; default Turbopack encountered a sandbox helper-port permission error.
-- Initial live browser test connected to Agora, received agent captions, sent click updates to the agent, and observed actual `get_session_state` callbacks through the public HTTPS tunnel.
-- A natural-language confirmation sent through the supported toolkit text-input path triggered the actual managed agent's `confirm_bank_action` callback and an updated case receipt/card state.
+- Initial live browser test connected to Agora, received agent captions, sent click updates to the agent, and observed actual `getSessionState` callbacks through the public HTTPS tunnel.
+- A natural-language confirmation sent through the supported toolkit text-input path triggered the actual managed agent's `confirmBankAction` callback and an updated case receipt/card state.
 - The varied-fixture fraud-alert run exercised actual managed-agent verification, flagged-purchase retrieval, transaction selection, an unrecognized response with a native boolean argument, a prepared lock/case and a separate confirmation. A premature case attempt was rejected by the server and the model recovered through the required tool sequence.
 - Final source checks and webpack production build passed after session-bound token allocation and focused transaction views. A resumed isolated browser was launched with audio muted before the agent started; a different profile completed verification and displayed the focused transaction through RTM. Mobile sidebar width was verified at 342px on a 390px viewport. Final CSS also corrects inherited visualizer sizing and retains the ended-session heading.
 - Desktop and mobile views were inspected; screenshots are in `.github/images`. No human microphone speech or telephone call has been tested. All test agents, browsers, local servers and the temporary tunnel were stopped.
